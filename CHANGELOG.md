@@ -6,6 +6,29 @@
 
 ### 中文
 
+- 小红书个人主页不再被当成「一批视频」：主页按普通单页读，笔记列表需要枚举时使用 `envoy_discover`；单条笔记仍按单页处理。
+- 小红书笔记静态抓取遇到 `NETWORK_ERROR` 时改用隔离浏览器重试一次；风控拒绝和登录墙继续分别按拦截、登录流程处理。
+- `envoy_auth status` 不带 `action_id` 时会列出所有待处理登录：有待处理任务则返回 `waiting` 和 action ID 清单，没有则返回 `ready`。
+- 淘宝、天猫、京东、闲鱼新增登录墙重试：静态页面像是登录墙时，先用隔离浏览器重试，关闭可关闭的遮罩层后再判断是否需要用户登录。
+- 登录成功后补写无过期时间的会话 cookie 到 profile，并在浏览器关闭前写回，供后续无头读取复用。
+- `auth verify` / `resume` / `open` 复检时先识别风控页，避免把限流误判为登录成功。
+- 扫码流程仍优先；同页手机号和短信验证码也可用于需要登录的页面。
+- 通用 `collection_guard` 提示不再假定集合一定是 YouTube/Bilibili 视频清单；改为提示传单项链接或用 `envoy_discover`。
+
+### English
+
+- Xiaohongshu profiles are no longer misclassified as video collections. Profiles are read as pages; use `envoy_discover` to enumerate note cards, while individual notes remain single-page reads.
+- Retry Xiaohongshu note reads in the isolated browser after a static `NETWORK_ERROR`; risk-control refusals and sign-in walls remain distinct outcomes.
+- `envoy_auth status` without an `action_id` lists all pending sign-ins, returning `waiting` plus their IDs, or `ready` when none are pending.
+- Add an isolated-browser retry for Taobao, Tmall, JD, and Xianyu pages that appear to be login walls, dismissing removable overlays before deciding whether user sign-in is required.
+- Persist session cookies without an expiry to the browser profile before closing it, so later headless reads can reuse the session.
+- Detect risk-control pages during `auth verify` / `resume` / `open` checks so a rate limit is not mistaken for a successful sign-in.
+- Keep QR sign-in as the primary flow and also recognize same-page phone-number and SMS-code forms.
+- Generalize the `collection_guard` message: it no longer assumes every collection is a YouTube/Bilibili video list, and instead suggests passing one item or using `envoy_discover`.
+
+## 0.1.63 - 2026-11-21
+### 中文
+
 - 小红书个人主页不再被当成「一批视频」：`is_collection_url` 里那条
   `^/user/profile/[0-9a-zA-Z]{5,40}/?$` 已删。主页按普通单页读，笔记卡片要枚举就走
   `envoy_discover`；`/explore/<id>` 仍是单条笔记。原来那条正则把主页判成集合，读它直接
