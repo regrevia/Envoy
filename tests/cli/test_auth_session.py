@@ -142,6 +142,32 @@ def test_auth_payload_status_says_which_call_comes_next(monkeypatch):
     waiting = mcp._auth_payload({"action": "status", "action_id": "auth-abc"})
     assert waiting["result"] == "waiting"
 
+def test_auth_reply_shows_the_picture_and_the_phase_instead_of_an_empty_read():
+    """A sign-in step has no blocks, so the read renderer prints "0 blocks".
+
+    That line named nothing the caller could act on: no action id, no phase, and
+    no picture, which is the one thing a text-only host needs to show the QR.
+    """
+
+    payload = {
+        "tool": "envoy_auth",
+        "action": "open",
+        "result": "ready",
+        "status": "waiting",
+        "phase": "waiting_for_scan",
+        "action_id": "auth-abc",
+        "source_url": "https://item.taobao.com/item.htm?id=1",
+        "screen_path": "/tmp/sign-in.png",
+        "instruction": "scan it",
+    }
+    text = mcp._tool_content_text(payload, modern=True)
+    assert "0 blocks" not in text
+    assert "auth-abc" in text
+    assert "waiting_for_scan" in text
+    assert "![扫码登录或验证](</tmp/sign-in.png>)" in text
+    assert "scan it" in text
+
+
 def test_auth_payload_lists_pending_actions_without_an_action_id():
     with pytest.raises(ValueError):
         mcp._auth_payload({"action": "open"})
@@ -159,10 +185,15 @@ def test_envoy_auth_is_in_the_core_toolset_and_asks_nothing_new_of_a_host():
     schema = next(tool["inputSchema"] for tool in mcp.TOOLS if tool["name"] == "envoy_auth")
     assert schema["properties"]["action"]["enum"] == [
         "open",
+        "submit",
         "status",
         "cancel",
         "import",
     ]
+    # A phone number and an SMS code are the two fields the human can hand over
+    # instead of scanning; both are plain strings so a host rejects nothing new.
+    assert schema["properties"]["phone"]["type"] == ["string", "null"]
+    assert schema["properties"]["code"]["type"] == ["string", "null"]
 
 
 def test_auth_payload_hands_the_model_a_line_that_renders_the_picture(monkeypatch, tmp_path):
@@ -234,6 +265,43 @@ def test_auth_payload_open_stops_at_the_network_verdict(monkeypatch):
     assert "picture_markdown" not in payload
     assert "different network egress" in payload["instruction"]
     assert "scan" in payload["instruction"]
+
+class _TypedPage:
+    """Enough of a page for the field-filling path: one phone box, one button."""
+
+    def __init__(self, selectors=("input[type=tel]",)):
+        self.selectors = selectors
+        self.typed: list[str] = []
+        self.clicked: list[str] = []
+
+    def locator(self, selector):
+        page = self
+
+        class _Locator:
+            def __init__(self, matched: bool):
+                self._matched = matched
+
+            @property
+            def first(self):
+                return self
+
+            def count(self):
+                return 1 if self._matched else 0
+
+            def click(self, **_kwargs):
+                page.clicked.append(selector)
+
+            def fill(self, value, **_kwargs):
+                return None
+
+            def type(self, value, **_kwargs):
+                page.typed.append(value)
+
+        return _Locator(selector in page.selectors)
+
+    def get_by_role(self, _role, name=None, **_kwargs):
+        return self.locator(f"button:{name}")
+
 
 def _fake_qr_browser(monkeypatch, tmp_path, *, cookies):
     """A Playwright stand-in: one page that stays on the site's gate."""
@@ -313,11 +381,15 @@ def test_the_sign_in_browser_keeps_its_session_cookie_for_later_reads(tmp_path, 
     work = auth_session._session_dir("auth-qr")
     work.mkdir(parents=True)
     assert auth_session._worker("https://www.zhihu.com/signin", "auth-qr", work, 30, False) == 0
-    assert launched[0]["args"] == [
-        "--disable-dev-shm-usage",
-        "--no-proxy-server",
-        "--new-window",
-    ]
+    # A headless worker has no window to open, so it carries the two flags that
+    # decide egress and none of the visible-mode ones -- the same shape the
+    # isolated reader launches with.
+    assert launched[0]["args"] == ["--disable-dev-shm-usage", "--no-proxy-server"]
+    # The sign-in window presents the same browser identity as the read that
+    # follows it; a mismatch between the two is a signal in itself.
+    assert launched[0]["locale"] == "zh-CN"
+    assert launched[0]["timezone_id"] == "Asia/Shanghai"
+    assert launched[0]["user_agent"].endswith("Chrome/131.0.0.0 Safari/537.36")
     assert added and added[0][0]["name"] == "z_c0"
     assert added[0][0]["expires"] > time.time()
     assert auth_session.read_state("auth-qr")["status"] == "signed_in"
@@ -407,3 +479,177 @@ def test_auth_payload_open_offers_the_phone_form_as_well_as_the_code(monkeypatch
     payload = mcp._auth_payload({"action": "open", "url": "https://www.xiaohongshu.com/explore/1"})
     assert "SMS code" in payload["instruction"]
     assert "picture_markdown" in payload["instruction"]
+
+
+def test_a_queued_phone_number_reaches_the_open_page_once(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
+    action = authflow.create_auth_action(
+        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
+    )
+    action_id = str(action["action_id"])
+    auth_session._write_state(action_id, {"status": "waiting", "pid": 4242})
+    monkeypatch.setattr(auth_session, "_pid_alive", lambda pid: True)
+
+    queued = auth_session.submit_input(action_id, phone="13800000000")
+    assert queued["status"] == "queued"
+    assert auth_session.read_input(action_id)["phone"] == "13800000000"
+
+    page = _TypedPage()
+    assert auth_session._apply_pending_input(page, action_id) == "phone_filled"
+    assert page.typed == ["13800000000"]
+    # A second poll must not type the same number again.
+    assert auth_session._apply_pending_input(page, action_id) == ""
+
+
+def test_a_sign_in_that_already_ended_takes_no_more_input(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
+    action = authflow.create_auth_action(
+        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
+    )
+    action_id = str(action["action_id"])
+    auth_session._write_state(action_id, {"status": "signed_in", "pid": None})
+    result = auth_session.submit_input(action_id, code="123456")
+    assert result["status"] == "signed_in"
+    assert auth_session.read_input(action_id) == {}
+
+
+def test_the_gate_phase_says_which_half_the_page_is_waiting_on():
+    assert auth_session._gate_phase("登录", "请使用App扫码登录") == "waiting_for_scan"
+    assert auth_session._gate_phase("登录", "请输入手机号，点击获取验证码") == "waiting_for_code"
+    assert auth_session._gate_phase("某篇文章", "这是一篇文章的开头，往下还有两千字") == ""
+
+
+def test_the_waiting_instruction_asks_only_for_the_code_once_the_number_is_in():
+    # Phase "waiting_for_code" now means the number already reached the page, so
+    # asking for it again makes the caller collect it twice.
+    said = mcp._waiting_instruction({"phase": "waiting_for_code", "action_id": "auth-1"})
+    assert "code" in said
+    assert "action_id:'auth-1'" in said
+    assert "do not ask for the number again" in said.lower()
+    assert "do not repeat" in said.lower()
+
+
+def test_the_waiting_instruction_offers_the_number_while_the_scan_is_open():
+    said = mcp._waiting_instruction({"phase": "waiting_for_scan", "action_id": "auth-1"})
+    assert "phone" in said
+    assert "action_id:'auth-1'" in said
+
+
+def test_a_press_moves_the_pointer_there_first_and_never_the_centre():
+    """A click with no pointer motion is the cheapest bot signal a form scores."""
+
+    moves: list[tuple[float, float, int]] = []
+    pressed: list[str] = []
+
+    class _Page:
+        def __init__(self):
+            self.mouse = self
+
+        def move(self, x, y, steps=1):
+            moves.append((x, y, steps))
+
+        def wait_for_timeout(self, _ms):
+            return None
+
+    class _Target:
+        page = _Page()
+
+        def bounding_box(self):
+            return {"x": 100.0, "y": 200.0, "width": 80.0, "height": 40.0}
+
+        def click(self, timeout=0):
+            pressed.append("click")
+
+    assert auth_session._human_click(_Target()) is True
+    assert pressed == ["click"]
+    assert len(moves) == 1
+    x, y, steps = moves[0]
+    assert 100.0 < x < 180.0 and 200.0 < y < 240.0
+    # Off-centre on purpose: 140.0 / 220.0 is the middle of that box.
+    assert x != 140.0 or y != 220.0
+    assert steps >= 8
+
+
+def test_a_target_that_reports_no_box_is_still_pressed():
+    pressed: list[str] = []
+
+    class _Target:
+        def bounding_box(self):
+            raise RuntimeError("not attached")
+
+        def click(self, timeout=0):
+            pressed.append("click")
+
+    assert auth_session._human_click(_Target()) is True
+    assert pressed == ["click"]
+
+
+def test_a_pasted_number_loses_what_the_form_cannot_use():
+    # People paste numbers with spaces, full-width digits and a country code.
+    assert auth_session._clean_phone(" 138 0000 0000 ") == "13800000000"
+    assert auth_session._clean_phone("\uff0b\uff18\uff16 13800000000") == "+8613800000000"
+    assert auth_session._clean_phone("138-0000-0000") == "13800000000"
+    assert auth_session._clean_phone("   ") == ""
+
+
+def test_a_pasted_sms_code_keeps_only_its_digits():
+    assert auth_session._clean_code(" 123 456 ") == "123456"
+    assert auth_session._clean_code("\uff11\uff12\uff13\uff14\uff15\uff16") == "123456"
+    assert auth_session._clean_code("") == ""
+
+
+def test_a_blank_number_queues_nothing_at_all(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
+    action = authflow.create_auth_action(
+        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
+    )
+    action_id = str(action["action_id"])
+    auth_session._write_state(action_id, {"status": "waiting", "pid": 4242})
+
+    result = auth_session.submit_input(action_id, phone="   ")
+    assert result["status"] == "rejected"
+    assert auth_session.read_input(action_id) == {}
+
+
+def test_the_worker_runs_the_same_code_the_caller_imported(monkeypatch):
+    # A worker launched on an installed older package writes session state
+    # without the fields this process reads, and the gate phase disappears.
+    env = auth_session._worker_env()
+    roots = env["PYTHONPATH"].split(os.pathsep)
+    assert any(root.endswith("packages/envoy-cli/src") for root in roots)
+    assert any(root.endswith("packages/envoy-core/src") for root in roots)
+
+
+def test_a_page_that_carries_both_halves_reports_the_half_still_open(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
+    action_id = "auth-bothhalves0001"
+    auth_session._write_state(
+        action_id,
+        {
+            "status": "waiting",
+            "phase": "waiting_for_scan",
+            "pid": os.getpid(),
+            "updated_at": time.time(),
+        },
+    )
+    # Nothing typed yet: the page's own reading stands.
+    assert auth_session.status(action_id)["phase"] == "waiting_for_scan"
+
+    # The number went in and the code is still missing; the scan block staying in
+    # the DOM must not keep hiding that.
+    queued_phone = auth_session.submit_input(action_id, phone="13800000000")
+    # The receipt for the number must not repeat the page's stale "scan" reading:
+    # a caller that trusts it asks for the number a second time.
+    assert queued_phone["phase"] == "waiting_for_code"
+    path = auth_session._input_path(action_id)
+    queued = json.loads(path.read_text(encoding="utf-8"))
+    queued["phone_applied_at"] = time.time()
+    path.write_text(json.dumps(queued, ensure_ascii=False), encoding="utf-8")
+    assert auth_session.status(action_id)["phase"] == "waiting_for_code"
+
+    # The code landed too, so no half is open for the human any more.
+    queued["code_applied_at"] = time.time()
+    path.write_text(json.dumps(queued, ensure_ascii=False), encoding="utf-8")
+    assert auth_session.status(action_id)["phase"] == "waiting_for_scan"

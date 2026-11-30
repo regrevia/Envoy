@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -60,7 +62,56 @@ _BLOCKED_HINTS = (
     "forbidden",
     "too many requests",
 )
+# A risk-control page refuses the sign-in entry itself (Xiaohongshu answers the
+# QR create API with error_code 300012 and lands on /website-login/error). No
+# scan can clear it: the verdict is about the network egress, so the state must
+# say so instead of reporting a sign-in that never happened.
+_RISK_CONTROL_HINTS = (
+    "安全限制",
+    "ip存在风险",
+    "ip 存在风险",
+    "切换可靠网络",
+    "访问过于频繁",
+    "请求过于频繁",
+    "too many requests",
+    "300012",
+)
+# A page that still sits on the site's sign-in path has not moved past the gate
+# even when its wording carries no hint word (a password form, a QR panel).
 _LOGIN_PATH_HINTS = ("/login", "/signin", "/sign-in", "/passport", "/auth/", "/sso")
+
+
+# Which half of the gate the page is waiting on decides what the agent has to
+# ask the user for: a code to scan from the site's own app, or a phone number
+# followed by an SMS code typed into the page. Both live on the same screen, so
+# the words on it are the only discriminator.
+_CODE_HINTS = (
+    "验证码",
+    "短信",
+    "手机号",
+    "手机号码",
+    "verification code",
+    "sms",
+    "one-time",
+    "phone",
+    "mobile number",
+)
+_SCAN_HINTS = ("扫码", "二维码", "扫一扫", "qr", "scan")
+
+
+def _gate_phase(title: str, text: str, url: str = "") -> str:
+    """Name the step the human has to complete, or "" when there is no gate."""
+
+    if not _looks_like_gate(title, text, url):
+        return ""
+    probe = f"{title} {text}".lower()
+    has_code = any(hint in probe for hint in _CODE_HINTS)
+    has_scan = any(hint in probe for hint in _SCAN_HINTS)
+    if has_code and not has_scan:
+        return "waiting_for_code"
+    if has_scan:
+        return "waiting_for_scan"
+    return "waiting_for_scan" if not has_code else "waiting_for_code"
 
 
 def _looks_like_gate(title: str, text: str, url: str = "") -> bool:
@@ -87,9 +138,13 @@ def _looks_blocked(text: str) -> bool:
     return any(hint in lowered for hint in _BLOCKED_HINTS)
 
 
-# One implementation for both walls: the worker and the re-check must agree on
-# what a risk-control page is, or one of them will call the other's block a pass.
-_risk_controlled = auth_window._risk_controlled
+def _risk_controlled(title: str, text: str, url: str = "") -> bool:
+    """True when the site refused the network itself, not the sign-in step."""
+
+    haystack = f"{title}\n{text}\n{url}".lower()
+    if not haystack.strip():
+        return False
+    return any(hint in haystack for hint in _RISK_CONTROL_HINTS)
 
 
 def _login_url(url: str) -> str:
@@ -127,10 +182,390 @@ def _write_state(action_id: str, payload: dict) -> None:
     os.replace(tmp, path)
 
 
+def _input_path(action_id: str) -> Path:
+    return _session_dir(action_id) / "input.json"
+
+
+def _clean_phone(value: object) -> str:
+    """Keep only what a sign-in form can use: digits, plus a leading +code."""
+
+    text = unicodedata.normalize("NFKC", str(value or "")).strip()
+    plus = text.startswith("+")
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if not digits:
+        return ""
+    return ("+" if plus else "") + digits
+
+
+def _clean_code(value: object) -> str:
+    """SMS codes arrive pasted with spaces or full-width digits; strip both."""
+
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    return "".join(ch for ch in text if ch.isdigit())
+
+
+def submit_input(
+    action_id: str,
+    *,
+    phone: str = "",
+    code: str = "",
+) -> dict:
+    """Hand a phone number or an SMS code to the browser that is already open.
+
+    The sign-in page lives in another process, so the value travels through a
+    file the worker polls: the agent never needs the page handle, and a user who
+    types the code into the chat gets it onto the page they cannot reach.
+    """
+
+    phone = _clean_phone(phone)
+    code = _clean_code(code)
+    if not phone and not code:
+        return {"action_id": action_id, "status": "rejected", "reason": "nothing to submit"}
+    current = read_state(action_id)
+    if current.get("status") in {"signed_in", "canceled", "failed"}:
+        return {
+            "action_id": action_id,
+            "status": str(current.get("status")),
+            "reason": "the sign-in session already ended",
+        }
+    path = _input_path(action_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Carry forward the stamp of the half that already went in, so sending the
+    # code after the number does not put the number back on the page.
+    stamp = read_input(action_id)
+    payload = {
+        "phone": phone,
+        "code": code,
+        "queued_at": time.time(),
+        "applied_at": 0,
+    }
+    for key in ("phone_applied_at", "code_applied_at"):
+        if stamp.get(key):
+            payload[key] = stamp[key]
+    if phone and phone != str(stamp.get("phone") or ""):
+        payload.pop("phone_applied_at", None)
+    if code and code != str(stamp.get("code") or ""):
+        payload.pop("code_applied_at", None)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
+    os.replace(tmp, path)
+    # A number that was just queued makes the code the next thing owed, and the
+    # page has not applied it yet, so the persisted phase still says "scan".
+    # Reporting that back would tell the caller to ask for the number again.
+    phase = "waiting_for_code" if phone and not code else _effective_phase(action_id, current)
+    return {
+        "action_id": action_id,
+        "status": "queued",
+        "browser_alive": _pid_alive(current.get("pid")),
+        "phase": phase,
+    }
+
+
+def read_input(action_id: str) -> dict:
+    try:
+        payload = json.loads(_input_path(action_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+# Selectors for the two fields a phone sign-in always has; each is tried in
+# order and the first one that exists wins, so a site that renames its classes
+# still gets found by type and by name. Only visible fields count: Taobao keeps
+# a hidden picture-captcha box (#fm-login-checkcode) on the same page, and
+# filling that instead of the SMS code silently sends the wrong value.
+_PHONE_SELECTORS = (
+    "input[type=tel]",
+    "#fm-sms-login-id",
+    "input[name*=phone i]",
+    "input[id*=phone i]",
+    "input[name*=mobile i]",
+    "input[id*=mobile i]",
+    "input[placeholder^=请输入手机号]",
+    "input[placeholder^=手机号]",
+    "input[autocomplete=tel]",
+)
+_CODE_SELECTORS = (
+    "input[autocomplete=one-time-code]",
+    "input[id*=smscode i]",
+    "input[name*=smscode i]",
+    "input[placeholder*=验证码]",
+    "input[id*=verify i]",
+    "input[name*=verify i]",
+    "input[name*=code i]",
+    "input[id*=code i]",
+    "input[inputmode=numeric]",
+)
+# A page that offers both routes keeps the SMS half behind a tab, so the toggle
+# has to be pressed before its fields exist.
+_CODE_FORM_LABELS = ("短信登录", "短信验证码登录", "验证码登录", "手机登录", "手机号登录", "SMS")
+_SEND_CODE_LABELS = ("获取验证码", "发送验证码", "获取短信验证码", "send code", "get code")
+_TERMS_SELECTORS = (
+    "#fm-agreement-checkbox",
+    "input[id*=agreement i]",
+    "input[name*=agreement i]",
+    "input[id*=consent i]",
+)
+_TERMS_LABELS = ("同意协议", "已阅读并同意", "同意并继续")
+_SUBMIT_LABELS = ("登录", "下一步", "确定", "提交", "sign in", "log in", "submit", "next", "continue")
+
+
+def _human_click(locator, *, timeout: int = 3000) -> bool:
+    """Click a control the way a hand would: move there, settle, then press.
+
+    A machine click lands on the middle of the box with no pointer motion at all,
+    and sites score that as one of the cheapest bot signals there is. Moving the
+    pointer in several steps, hovering a moment and pressing afterwards costs a
+    few hundred milliseconds and makes the press indistinguishable from a person
+    finding the button.
+    """
+
+    try:
+        box = locator.bounding_box()
+    except Exception:
+        box = None
+    page = None
+    try:
+        page = locator.page
+    except Exception:
+        page = None
+    if box and page is not None:
+        try:
+            # Aim at a point inside the box but never its exact centre.
+            x = box["x"] + box["width"] * random.uniform(0.32, 0.68)
+            y = box["y"] + box["height"] * random.uniform(0.34, 0.66)
+            page.mouse.move(x, y, steps=random.randint(9, 18))
+            page.wait_for_timeout(random.randint(90, 260))
+        except Exception:
+            pass
+    locator.click(timeout=timeout)
+    return True
+
+
+def _visible(locator) -> bool:
+    try:
+        return bool(locator.is_visible())
+    except Exception:
+        # A double without is_visible still has to be usable, so an unknown
+        # visibility counts as visible and the fill decides.
+        return True
+
+
+def _fill_first(page, selectors: tuple[str, ...], value: str) -> bool:
+    for selector in selectors:
+        try:
+            locator = page.locator(selector).first
+            if locator.count() == 0:
+                continue
+            if not _visible(locator):
+                continue
+            _human_click(locator)
+            locator.fill("", timeout=3000)
+            locator.type(value, delay=60)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _click_first(page, selectors: tuple[str, ...]) -> bool:
+    for selector in selectors:
+        try:
+            locator = page.locator(selector).first
+            if locator.count() == 0:
+                continue
+            _human_click(locator)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _open_code_form(page) -> bool:
+    """Press the SMS tab a two-route login page keeps its code fields behind."""
+
+    for selector in _CODE_SELECTORS:
+        try:
+            locator = page.locator(selector).first
+            if locator.count() and _visible(locator):
+                return True
+        except Exception:
+            continue
+    for label in _CODE_FORM_LABELS:
+        for make in (
+            lambda: page.get_by_text(label, exact=True).first,
+            lambda: page.get_by_role("tab", name=label).first,
+        ):
+            try:
+                target = make()
+                if target.count() == 0:
+                    continue
+                _human_click(target)
+                return True
+            except Exception:
+                continue
+    return False
+
+
+def _already_checked(locator) -> bool:
+    try:
+        return bool(locator.is_checked())
+    except Exception:
+        return False
+
+
+def _accept_terms(page) -> bool:
+    """Tick the agreement box an SMS login refuses to proceed without.
+
+    Taobao ships the box pre-ticked, so a blind click unticks it and the login
+    button then does nothing. Read the state first and only click what is off.
+    """
+
+    for selector in _TERMS_SELECTORS:
+        try:
+            locator = page.locator(selector).first
+            if locator.count() == 0:
+                continue
+            if _already_checked(locator):
+                return True
+            _human_click(locator)
+            return True
+        except Exception:
+            continue
+    for label in _TERMS_LABELS:
+        try:
+            target = page.get_by_text(label, exact=False).first
+            if target.count() == 0:
+                continue
+            _human_click(target)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _send_code(page) -> bool:
+    """Ask the site to send the SMS once the number is in the field."""
+
+    for label in _SEND_CODE_LABELS:
+        try:
+            target = page.get_by_role("button", name=label).first
+            if target.count() == 0:
+                continue
+            _human_click(target)
+            return True
+        except Exception:
+            continue
+    for label in _SEND_CODE_LABELS:
+        try:
+            target = page.locator(f"text={label}").first
+            if target.count() == 0:
+                continue
+            _human_click(target)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _press_submit(page) -> bool:
+    for label in _SUBMIT_LABELS:
+        try:
+            button = page.get_by_role("button", name=label).first
+            if button.count() == 0:
+                continue
+            _human_click(button)
+            return True
+        except Exception:
+            continue
+    for label in _SUBMIT_LABELS:
+        try:
+            button = page.locator(f"button:has-text('{label}')").first
+            if button.count() == 0:
+                continue
+            _human_click(button)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _apply_pending_input(page, action_id: str) -> str:
+    """Type a queued phone number or code into the open page, once each.
+
+    The two halves arrive in separate calls — the number first, the code after
+    the SMS lands — so each half carries its own applied stamp. One shared stamp
+    would make the second call look like a repeat of the first and silently drop
+    the code.
+    """
+
+    payload = read_input(action_id)
+    if not payload:
+        return ""
+    phase = ""
+    phone = str(payload.get("phone") or "").strip()
+    code = str(payload.get("code") or "").strip()
+    if phone and not payload.get("phone_applied_at"):
+        _open_code_form(page)
+        _accept_terms(page)
+        filled = _fill_first(page, _PHONE_SELECTORS, phone)
+        if filled:
+            payload["phone_applied_at"] = time.time()
+            _accept_terms(page)
+            _send_code(page)
+            phase = "phone_filled"
+    if code and not payload.get("code_applied_at"):
+        _open_code_form(page)
+        filled = _fill_first(page, _CODE_SELECTORS, code)
+        if filled:
+            payload["code_applied_at"] = time.time()
+            _accept_terms(page)
+            _press_submit(page)
+            phase = "code_filled"
+    if phase:
+        payload["applied_at"] = time.time()
+        payload["applied_phase"] = phase
+        try:
+            path = _input_path(action_id)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return phase
+
+
 def _pid_alive(pid: object) -> bool:
     # One portable probe: on Windows the Unix answer would terminate the
     # process it was asked about (see process_control).
     return process_control.pid_alive(pid)
+
+
+def _worker_env() -> dict[str, str]:
+    """Give the worker the same code the caller imported.
+
+    `sys.executable` may carry an installed envoy_cli that is older than the
+    source tree this process is running. The child would then write session
+    state in the older shape, so a field the caller reads (the gate phase)
+    would silently go missing while the sign-in itself still worked.
+    """
+
+    env = dict(os.environ)
+    roots: list[str] = []
+    for name in ("envoy_cli", "envoy_core"):
+        module = sys.modules.get(name)
+        origin = str(getattr(module, "__file__", "") or "")
+        if not origin:
+            continue
+        root = str(Path(origin).resolve().parent.parent)
+        if root not in roots:
+            roots.append(root)
+    if roots:
+        existing = env.get("PYTHONPATH", "")
+        if existing:
+            roots.append(existing)
+        env["PYTHONPATH"] = os.pathsep.join(roots)
+    return env
 
 
 def start(
@@ -177,6 +612,7 @@ def start(
                 stdout=handle,
                 stderr=handle,
                 start_new_session=True,
+                env=_worker_env(),
             )
 
     deadline = time.monotonic() + FIRST_SHOT_SECONDS
@@ -204,9 +640,26 @@ def start(
         "log_path": str(work / "session.log"),
         "browser_pid": current.get("pid"),
         "final_url": current.get("final_url") or "",
+        "phase": str(current.get("phase") or ""),
         "egress_blocked": bool(current.get("egress_blocked")),
         "reason": str(current.get("reason") or ""),
     }
+
+
+def _effective_phase(action_id: str, current: dict) -> str:
+    """The half of the gate that is still open, given what was already typed.
+
+    A page can carry both halves at once: Taobao keeps the scan block in the DOM
+    while the SMS tab is the visible one, so reading the page alone keeps saying
+    "scan" after the number has gone in. What was applied is the stronger fact —
+    once the number is in and the code is not, the code is what the human owes.
+    """
+
+    phase = str(current.get("phase") or "")
+    applied = read_input(action_id)
+    if applied.get("phone_applied_at") and not applied.get("code_applied_at"):
+        return "waiting_for_code"
+    return phase
 
 
 def status(action_id: str) -> dict:
@@ -227,6 +680,7 @@ def status(action_id: str) -> dict:
         "screen_path": screen if screen and Path(screen).exists() else "",
         "screen_mime": "image/png",
         "final_url": current.get("final_url") or "",
+        "phase": _effective_phase(action_id, current),
         "egress_blocked": bool(current.get("egress_blocked")),
         "reason": str(current.get("reason") or ""),
         "browser_alive": alive,
@@ -262,7 +716,11 @@ def _page_state(page) -> tuple[str, str, str]:
         text = page.inner_text("body", timeout=5000)
     except Exception:
         text = ""
-    return title, text, ""
+    try:
+        url = page.url
+    except Exception:
+        url = ""
+    return title, text, _gate_phase(title, text, url)
 
 
 def _worker(
@@ -272,7 +730,11 @@ def _worker(
     timeout_seconds: int,
     visible: bool,
 ) -> int:
-    from .browser import browser_profile_dir
+    from .browser import (
+        browser_profile_dir,
+        harden_context,
+        persistent_context_kwargs,
+    )
 
     try:
         from playwright.sync_api import sync_playwright
@@ -297,6 +759,7 @@ def _worker(
     signed_in = False
     risk_blocked = False
     status = "waiting"
+    phase = ""
     final_url = ""
     host = urllib.parse.urlsplit(url).hostname or ""
     try:
@@ -307,9 +770,9 @@ def _worker(
             # sign-in page load somewhere the later read will not.
             context = playwright.chromium.launch_persistent_context(
                 str(browser_profile_dir()),
-                headless=not visible,
-                args=["--disable-dev-shm-usage", "--no-proxy-server", "--new-window"],
+                **persistent_context_kwargs(not visible),
             )
+            harden_context(context)
             try:
                 page = context.pages[0] if context.pages else context.new_page()
                 try:
@@ -350,7 +813,13 @@ def _worker(
                         os.replace(shot_tmp, shot)
                     except Exception:
                         pass
-                    _title, text, _challenge = _page_state(page)
+                    pending = _apply_pending_input(page, action_id)
+                    if pending:
+                        try:
+                            page.wait_for_timeout(1500)
+                        except Exception:
+                            pass
+                    _title, text, phase = _page_state(page)
                     try:
                         final_url = page.url
                     except Exception:
@@ -361,6 +830,7 @@ def _worker(
                             {
                                 "status": "waiting",
                                 "pid": os.getpid(),
+                                "phase": phase,
                                 "screenshot": str(shot),
                                 "final_url": final_url,
                                 "updated_at": time.time(),
@@ -438,6 +908,7 @@ def _worker(
             "pid": None,
             "screenshot": str(shot) if shot.exists() else "",
             "final_url": final_url,
+            "phase": "" if signed_in else phase,
             "egress_blocked": risk_blocked,
             "reason": (
                 "the site's network risk control refused the sign-in page itself, "

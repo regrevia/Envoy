@@ -4,6 +4,14 @@
 
 ### 中文
 
+- 小红书个人主页不再被当成「一批视频」：`is_collection_url` 里那条
+  `^/user/profile/[0-9a-zA-Z]{5,40}/?$` 已删。主页按普通单页读，笔记卡片要枚举就走
+  `envoy_discover`；`/explore/<id>` 仍是单条笔记。原来那条正则把主页判成集合，读它直接
+  回「这是一批视频不是一条」。
+- 小红书笔记静态抓取报 `NETWORK_ERROR` 时改用隔离浏览器重试一次，不再把网络错误当结论。
+  风控拒绝照旧按 `source_blocked` 报，登录墙照旧转交登录。
+- `envoy_auth status` 不带 `action_id` 时列出所有待处理登录：有 pending 回 `waiting` 并附
+  `action_id` 清单，没有回 `ready`，不再报「需要 action_id」。
 - 购物站点接进同一套路由：闲鱼、淘宝、天猫、京东的个人主页、收藏夹、商品详情和分享
   短链都归 `platform_page`，短链照旧不预解析，由隔离浏览器跟随重定向后按落地页分类。
   分类表仍然只有 `platforms.py` 一份。
@@ -82,6 +90,19 @@
 
 ### English
 
+- A Xiaohongshu profile is no longer read as a set of videos: the
+  `^/user/profile/[0-9a-zA-Z]{5,40}/?$` rule is gone from `is_collection_url`. A profile
+  is an ordinary single-page read, its note cards are enumerated with `envoy_discover`,
+  and `/explore/<id>` stays the single-note route. The old rule classified the profile as
+  a collection, so reading it answered "this is a set, not one item" -- the exact answer
+  the reporter got.
+- A Xiaohongshu note that a static fetch reports as `NETWORK_ERROR` is retried once
+  through the isolated browser instead of being concluded as a network failure. A
+  risk-control refusal still reports `source_blocked`, and a login wall still hands the
+  sign-in over.
+- `envoy_auth status` without an `action_id` lists every pending sign-in: `waiting` with
+  the `action_id` list when there is one, `ready` when there is none, instead of
+  demanding an `action_id`.
 - Shopping sites join the same routing table: a Xianyu, Taobao, Tmall or JD profile,
   favourites list, item page and share short link all classify as `platform_page`.
   Short links are still not pre-resolved; the isolated browser follows the redirect and

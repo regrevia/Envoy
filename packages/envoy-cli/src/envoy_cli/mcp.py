@@ -391,9 +391,27 @@ AUTH_SCHEMA = {
     "additionalProperties": False,
     "required": ["action"],
     "properties": {
-        "action": {"type": "string", "enum": ["open", "status", "cancel", "import"]},
+        "action": {
+            "type": "string",
+            "enum": ["open", "submit", "status", "cancel", "import"],
+        },
         "action_id": {"type": ["string", "null"]},
         "url": {"type": ["string", "null"]},
+        "phone": {
+            "type": ["string", "null"],
+            "description": (
+                "For action 'submit': the phone number the user gave for this "
+                "sign-in page. Typed into the page that is already open; never "
+                "echoed back or stored anywhere else."
+            ),
+        },
+        "code": {
+            "type": ["string", "null"],
+            "description": (
+                "For action 'submit': the SMS code the user received. Sent once "
+                "to the same open page."
+            ),
+        },
         "browser": {
             "type": "string",
             "enum": ["chrome", "edge", "brave", "vivaldi", "chromium", "safari"],
@@ -1046,6 +1064,8 @@ def _tool_content_text(payload: dict, modern: bool, request=None) -> str:
         return _collection_content_text(payload)
     if tool == "envoy_task":
         return _task_content_text(payload)
+    if tool == "envoy_auth":
+        return _auth_content_text(payload)
     # A verification verdict is not a read: rendering it as one prints an empty
     # material with an expand hint, and the verdict itself never reaches the
     # caller. The payload has no tool key of its own, so the protocol tag is
@@ -1825,6 +1845,44 @@ def _collection_content_text(payload: dict) -> str:
     return "\n".join(lines)
 
 
+def _auth_content_text(payload: dict) -> str:
+    """Render one sign-in step so the host sees the picture, not an empty read.
+
+    A sign-in payload is not a read: it has no blocks, so the material renderer
+    printed "0 blocks / 0 chars" and dropped the screenshot path, the phase and
+    the instruction — everything the caller needs to act. This renderer carries
+    those three, plus the QR picture as markdown so a text-only host shows it.
+    """
+
+    action = str(payload.get("action") or "auth")
+    result = str(payload.get("result") or "waiting")
+    phase = str(payload.get("phase") or "")
+    status = str(payload.get("status") or "")
+    action_id = str(payload.get("action_id") or "")
+    parts = [f"Envoy auth {action}", result]
+    if status:
+        parts.append(status)
+    if phase:
+        parts.append(phase)
+    lines = [" · ".join(parts)]
+    if action_id:
+        lines.append(f"action_id: {action_id}")
+    source_url = str(payload.get("source_url") or "")
+    if source_url:
+        lines.append(f"source: {source_url}")
+    instruction = str(payload.get("instruction") or "")
+    if instruction:
+        lines.append(instruction)
+    picture = str(payload.get("picture_markdown") or "")
+    screen_path = str(payload.get("screen_path") or "")
+    if not picture and screen_path:
+        picture = _picture_markdown(screen_path)
+    if picture:
+        lines.append(picture)
+        lines.append(f"screen_path: {screen_path}")
+    return "\n".join(lines)
+
+
 def _task_content_text(payload: dict) -> str:
     """Report progress and hand back the request that continues the task."""
     if payload.get("result") == "blocked" and isinstance(payload.get("error"), dict):
@@ -2475,6 +2533,34 @@ def _knowledge_payload(arguments: dict) -> dict:
     return {"tool": "envoy_knowledge", "action": action, "unit": unit}
 
 
+def _waiting_instruction(result: dict) -> str:
+    """Say which half of the gate the page is waiting on, in one sentence."""
+
+    phase = str(result.get("phase") or "")
+    action_id = str(result.get("action_id") or "")
+    if phase == "waiting_for_code":
+        return (
+            "the number is already on the page. Ask the user only for the SMS code "
+            "that arrives, send it with envoy_auth {action:'submit', action_id:'"
+            + action_id + "', code}, then check envoy_auth {action:'status'} for "
+            "signed_in. Do not ask for the number again, do not re-read the source "
+            "yet, and do not repeat the code back to them."
+        )
+    if phase == "waiting_for_scan":
+        return (
+            "waiting for a scan; relay picture_markdown again if the user lost it, "
+            "or offer the phone number and SMS code route on the same page: ask for "
+            "the number, send it with envoy_auth {action:'submit', action_id:'"
+            + action_id + "', phone}, then send the code that arrives the same way. "
+            "Do not re-read the source yet."
+        )
+    return (
+        "still waiting for the human; relay picture_markdown again if they lost it "
+        "and remind them they can scan the code or use the phone number and SMS code "
+        "on that page instead; do not re-read the source yet"
+    )
+
+
 def _auth_payload(arguments: dict) -> dict:
     """Shape one envoy_auth call into a payload every host can render.
 
@@ -2548,6 +2634,33 @@ def _auth_payload(arguments: dict) -> dict:
             "envoy_auth {action:'status', action_id} and then re-read source_url "
             "with envoy_read; never repeat a read before the status says signed_in."
         )
+    elif action == "submit":
+        if not action_id:
+            raise ValueError("envoy_auth submit needs action_id")
+        phone = str(arguments.get("phone") or "").strip()
+        code = str(arguments.get("code") or "").strip()
+        if not phone and not code:
+            raise ValueError("envoy_auth submit needs phone or code")
+        queued = auth_session.submit_input(action_id, phone=phone, code=code)
+        payload.update(queued)
+        status = str(queued.get("status") or "")
+        if status == "queued":
+            payload["result"] = "waiting"
+            payload["instruction"] = (
+                "the number is on the page; wait for the SMS code to reach the user, "
+                "then call envoy_auth {action:'submit', action_id:'" + action_id
+                + "', code} with it. Do not repeat the number back to them."
+                if phone
+                else "the code was handed to the page; call envoy_auth "
+                "{action:'status', action_id:'" + action_id + "'} and check whether "
+                "it says signed_in before re-reading the source."
+            )
+        else:
+            payload["result"] = "blocked"
+            payload["instruction"] = (
+                "the sign-in session is not taking input any more; call envoy_auth "
+                "{action:'status'} to see where it stands, or open it again."
+            )
     elif action == "status":
         if not action_id:
             from . import authflow
@@ -2580,6 +2693,9 @@ def _auth_payload(arguments: dict) -> dict:
             payload["instruction"] = _egress_blocked_instruction(result)
             return payload
         payload["result"] = "ready" if signed_in else "waiting"
+        # The phase names which half of the gate is open right now; without it a
+        # caller cannot tell "scan the code" from "type the number".
+        payload["phase"] = str(result.get("phase") or "")
         waiting_picture = "" if signed_in else _picture_markdown(result.get("screen_path"))
         if waiting_picture:
             payload["picture_markdown"] = waiting_picture
@@ -2590,9 +2706,7 @@ def _auth_payload(arguments: dict) -> dict:
             "refuses, the site wants a different account or an extra step, not a "
             "second sign-in."
             if signed_in
-            else "still waiting for the human; relay picture_markdown again if they "
-            "lost it and remind them they can scan the code or use the phone number "
-            "and SMS code on that page instead; do not re-read the source yet"
+            else _waiting_instruction(result)
         )
     elif action == "cancel":
         if not action_id:
@@ -2620,7 +2734,7 @@ def _auth_payload(arguments: dict) -> dict:
             "repeat cookie names or values back to the user."
         )
     else:
-        raise ValueError("envoy_auth action must be open, status, cancel, or import")
+        raise ValueError("envoy_auth action must be open, submit, status, cancel, or import")
     return payload
 
 

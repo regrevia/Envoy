@@ -1,0 +1,6179 @@
+{
+ "generated_at": "2026-11-27T00:03:45Z",
+ "tool": "scripts/acceptance/link_coverage.py",
+ "envoy": "envoy",
+ "envoy_version": "envoy-cli 0.1.63 (core 0.1.63)",
+ "jobs": 2,
+ "timeout_seconds": 180.0,
+ "repeats": 1,
+ "include_risk_hosts": false,
+ "precheck_proxy": "http://127.0.0.1:7897",
+ "corpus_total": 135,
+ "dead_links": [],
+ "unreachable_links": [
+  {
+   "family": "reference",
+   "label": "wikipedia",
+   "url": "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)",
+   "precheck": "ok"
+  },
+  {
+   "family": "news",
+   "label": "reuters-tech",
+   "url": "https://www.reuters.com/technology/",
+   "precheck": "ok"
+  },
+  {
+   "family": "blog",
+   "label": "medium",
+   "url": "https://medium.com/@karpathy/a-recipe-for-training-neural-networks-9c4c9f7d4b6c",
+   "precheck": "ok"
+  },
+  {
+   "family": "code",
+   "label": "gist",
+   "url": "https://gist.github.com/kennethreitz/973705",
+   "precheck": "ok"
+  },
+  {
+   "family": "forum",
+   "label": "reddit",
+   "url": "https://www.reddit.com/r/Python/comments/1c0v7q/",
+   "precheck": "ok"
+  },
+  {
+   "family": "social",
+   "label": "mastodon",
+   "url": "https://mastodon.social/@Gargron",
+   "precheck": "ok"
+  },
+  {
+   "family": "social",
+   "label": "bluesky",
+   "url": "https://bsky.app/profile/bsky.app",
+   "precheck": "ok"
+  },
+  {
+   "family": "video",
+   "label": "youtube",
+   "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+   "precheck": "ok"
+  },
+  {
+   "family": "video",
+   "label": "vimeo",
+   "url": "https://vimeo.com/76979871",
+   "precheck": "ok"
+  },
+  {
+   "family": "video",
+   "label": "tiktok",
+   "url": "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+   "precheck": "ok"
+  },
+  {
+   "family": "spa",
+   "label": "google-sheets",
+   "url": "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+   "precheck": "ok"
+  },
+  {
+   "family": "web",
+   "label": "archive-org",
+   "url": "https://archive.org/details/nasa",
+   "precheck": "ok"
+  },
+  {
+   "family": "web",
+   "label": "amazon",
+   "url": "https://www.amazon.com/dp/B08N5WRWNW",
+   "precheck": "ok"
+  },
+  {
+   "family": "round-22",
+   "label": "reddit-sub",
+   "url": "https://www.reddit.com/r/programming/",
+   "precheck": "ok"
+  },
+  {
+   "family": "round-22",
+   "label": "medium-tag",
+   "url": "https://medium.com/tag/machine-learning",
+   "precheck": "ok"
+  },
+  {
+   "family": "round-22",
+   "label": "quora-question",
+   "url": "https://www.quora.com/What-is-machine-learning",
+   "precheck": "ok"
+  }
+ ],
+ "risk_control_links": [],
+ "corpus": [
+  {
+   "family": "reference",
+   "label": "example.com",
+   "url": "https://example.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://example.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://example.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 170,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 156,
+     "material_id": "mat-d741aeb02f9e155b82357e75",
+     "needs": 0,
+     "seconds": 1.497,
+     "repeat": 0,
+     "url": "https://example.com/"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "wikipedia",
+   "url": "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "429",
+    "final_url": "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "429",
+      "final_url": "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.382,
+     "repeat": 0,
+     "url": "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "mdn",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 2841,
+     "blocks": 14,
+     "code": "",
+     "message": "",
+     "total_chars": 2663,
+     "material_id": "mat-2b456f8d8ca07a84b46ac368",
+     "needs": 0,
+     "seconds": 0.718,
+     "repeat": 0,
+     "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "python-zh-asyncio",
+   "url": "https://docs.python.org/zh-cn/3/library/asyncio.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://docs.python.org/zh-cn/3/library/asyncio.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://docs.python.org/zh-cn/3/library/asyncio.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2047,
+     "blocks": 9,
+     "code": "",
+     "message": "",
+     "total_chars": 1975,
+     "material_id": "mat-346e3e31bee218bb43b9d099",
+     "needs": 0,
+     "seconds": 0.577,
+     "repeat": 0,
+     "url": "https://docs.python.org/zh-cn/3/library/asyncio.html"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "runoob-python3",
+   "url": "https://www.runoob.com/python3/python3-tutorial.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.runoob.com/python3/python3-tutorial.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.runoob.com/python3/python3-tutorial.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 6260,
+     "blocks": 16,
+     "code": "",
+     "message": "",
+     "total_chars": 6144,
+     "material_id": "mat-74001e8c6469117bbac33eea",
+     "needs": 0,
+     "seconds": 0.588,
+     "repeat": 0,
+     "url": "https://www.runoob.com/python3/python3-tutorial.html"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "php-manual",
+   "url": "https://www.php.net/manual/en/language.types.string.php",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.php.net/manual/en/language.types.string.php",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "_ssl.c:999: The handshake operation timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.php.net/manual/en/language.types.string.php",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8224,
+     "blocks": 19,
+     "code": "",
+     "message": "",
+     "total_chars": 30861,
+     "material_id": "mat-a839462c3b8c66f16e730b81",
+     "needs": 0,
+     "seconds": 1.351,
+     "repeat": 0,
+     "url": "https://www.php.net/manual/en/language.types.string.php"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "python-docs",
+   "url": "https://docs.python.org/3/library/asyncio.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://docs.python.org/3/library/asyncio.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://docs.python.org/3/library/asyncio.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 3696,
+     "blocks": 9,
+     "code": "",
+     "message": "",
+     "total_chars": 3559,
+     "material_id": "mat-350e93eed7b3d3385d6a6009",
+     "needs": 0,
+     "seconds": 0.616,
+     "repeat": 0,
+     "url": "https://docs.python.org/3/library/asyncio.html"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "mdn-http",
+   "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7825,
+     "blocks": 26,
+     "code": "",
+     "message": "",
+     "total_chars": 13809,
+     "material_id": "mat-d6ee77a3f8ac65f2d561098c",
+     "needs": 0,
+     "seconds": 1.072,
+     "repeat": 0,
+     "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "rust-book",
+   "url": "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7345,
+     "blocks": 21,
+     "code": "",
+     "message": "",
+     "total_chars": 24461,
+     "material_id": "mat-6d7d5844c21f6a71f26d5f94",
+     "needs": 0,
+     "seconds": 0.508,
+     "repeat": 0,
+     "url": "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "kubernetes",
+   "url": "https://kubernetes.io/docs/concepts/workloads/pods/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://kubernetes.io/docs/concepts/workloads/pods/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://kubernetes.io/docs/concepts/workloads/pods/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8395,
+     "blocks": 32,
+     "code": "",
+     "message": "",
+     "total_chars": 22003,
+     "material_id": "mat-3ed4afb65ad8433bebc3bc43",
+     "needs": 0,
+     "seconds": 1.022,
+     "repeat": 0,
+     "url": "https://kubernetes.io/docs/concepts/workloads/pods/"
+    }
+   ]
+  },
+  {
+   "family": "reference",
+   "label": "gutenberg",
+   "url": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "503",
+    "final_url": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "503",
+      "final_url": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "Public page request failed (HTTPStatusError) for https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 6.781,
+     "repeat": 0,
+     "url": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "bbc",
+   "url": "https://www.bbc.com/news",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bbc.com/news",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.bbc.com/news",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7341,
+     "blocks": 66,
+     "code": "",
+     "message": "",
+     "total_chars": 4019,
+     "material_id": "mat-688f046d4f112d91066a5458",
+     "needs": 0,
+     "seconds": 20.885,
+     "repeat": 0,
+     "url": "https://www.bbc.com/news"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "reuters-tech",
+   "url": "https://www.reuters.com/technology/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "401",
+    "final_url": "https://www.reuters.com/technology/",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "401",
+      "final_url": "https://www.reuters.com/technology/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "The source requires access that Envoy cannot provide. Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.reuters.com/technology/\", waiting until \"commit\"",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 52.663,
+     "repeat": 0,
+     "url": "https://www.reuters.com/technology/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "nytimes",
+   "url": "https://www.nytimes.com/section/technology",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.nytimes.com/section/technology",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "403",
+      "final_url": "https://www.nytimes.com/section/technology",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "missing_capability",
+     "message": "The source requires access that Envoy cannot provide. Could not start the headless Envoy browser (Error)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 20.859,
+     "repeat": 0,
+     "url": "https://www.nytimes.com/section/technology"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "npr",
+   "url": "https://www.npr.org/sections/technology/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.npr.org/sections/technology/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.npr.org/sections/technology/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8051,
+     "blocks": 69,
+     "code": "",
+     "message": "",
+     "total_chars": 13878,
+     "material_id": "mat-23f5a75d5e0a2904af830b23",
+     "needs": 0,
+     "seconds": 1.232,
+     "repeat": 0,
+     "url": "https://www.npr.org/sections/technology/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "engadget-home",
+   "url": "https://www.engadget.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "202",
+    "final_url": "https://www.engadget.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "202",
+      "final_url": "https://www.engadget.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "missing_capability",
+     "message": "Could not start the headless Envoy browser (Error)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.744,
+     "repeat": 0,
+     "url": "https://www.engadget.com/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "theverge-home",
+   "url": "https://www.theverge.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.theverge.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.theverge.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7115,
+     "blocks": 15,
+     "code": "",
+     "message": "",
+     "total_chars": 18247,
+     "material_id": "mat-e0f7ec6cc347b8f986100b27",
+     "needs": 0,
+     "seconds": 1.127,
+     "repeat": 0,
+     "url": "https://www.theverge.com/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "cnbc",
+   "url": "https://www.cnbc.com/technology/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.cnbc.com/technology/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.cnbc.com/technology/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 4080,
+     "blocks": 16,
+     "code": "",
+     "message": "",
+     "total_chars": 4041,
+     "material_id": "mat-67fff0681a5251046f17ba35",
+     "needs": 0,
+     "seconds": 1.724,
+     "repeat": 0,
+     "url": "https://www.cnbc.com/technology/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "guardian",
+   "url": "https://www.theguardian.com/international",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.theguardian.com/international",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "403",
+      "final_url": "https://www.theguardian.com/international",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 16845,
+     "blocks": 197,
+     "code": "",
+     "message": "",
+     "total_chars": 3051,
+     "material_id": "mat-81457569615c9c611e11cd1d",
+     "needs": 0,
+     "seconds": 20.995,
+     "repeat": 0,
+     "url": "https://www.theguardian.com/international"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "pingwest",
+   "url": "https://www.pingwest.com/a/300000",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.pingwest.com/a/300000",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.pingwest.com/a/300000",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2542,
+     "blocks": 14,
+     "code": "",
+     "message": "",
+     "total_chars": 2511,
+     "material_id": "mat-4f49dd540b7ff146153101ae",
+     "needs": 0,
+     "seconds": 0.823,
+     "repeat": 0,
+     "url": "https://www.pingwest.com/a/300000"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "oschina",
+   "url": "https://www.oschina.net/news",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.oschina.net/news",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.oschina.net/news",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 5365,
+     "blocks": 36,
+     "code": "",
+     "message": "",
+     "total_chars": 4611,
+     "material_id": "mat-ca543f1ffd585d39cde872c2",
+     "needs": 0,
+     "seconds": 1.65,
+     "repeat": 0,
+     "url": "https://www.oschina.net/news"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "thepaper",
+   "url": "https://www.thepaper.cn/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.thepaper.cn/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.thepaper.cn/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 805,
+     "blocks": 20,
+     "code": "",
+     "message": "",
+     "total_chars": 647,
+     "material_id": "mat-53787b90d21deab722235827",
+     "needs": 0,
+     "seconds": 0.774,
+     "repeat": 0,
+     "url": "https://www.thepaper.cn/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "medium",
+   "url": "https://medium.com/@karpathy/a-recipe-for-training-neural-networks-9c4c9f7d4b6c",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://medium.com/@karpathy/a-recipe-for-training-neural-networks-9c4c9f7d4b6c",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "403",
+      "final_url": "https://medium.com/@karpathy/a-recipe-for-training-neural-networks-9c4c9f7d4b6c",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.145,
+     "repeat": 0,
+     "url": "https://medium.com/@karpathy/a-recipe-for-training-neural-networks-9c4c9f7d4b6c"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "substack",
+   "url": "https://platformer.news/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.platformer.news/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.platformer.news/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 2530,
+     "blocks": 34,
+     "code": "",
+     "message": "",
+     "total_chars": 1793,
+     "material_id": "mat-974c119fba2078d61d4614b5",
+     "needs": 0,
+     "seconds": 1.859,
+     "repeat": 0,
+     "url": "https://platformer.news/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "simonwillison",
+   "url": "https://simonwillison.net/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://simonwillison.net/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://simonwillison.net/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 612,
+     "blocks": 32,
+     "code": "",
+     "message": "",
+     "total_chars": 40999,
+     "material_id": "mat-f812fe2614ab5c6f2b8dbb26",
+     "needs": 0,
+     "seconds": 1.812,
+     "repeat": 0,
+     "url": "https://simonwillison.net/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "danluu",
+   "url": "https://danluu.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://danluu.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://danluu.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7978,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 9429,
+     "material_id": "mat-d2ec9ddba82f41a8cd8e08b6",
+     "needs": 0,
+     "seconds": 1.016,
+     "repeat": 0,
+     "url": "https://danluu.com/"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "github-repo",
+   "url": "https://github.com/psf/requests",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://github.com/psf/requests",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://github.com/psf/requests",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1359,
+     "blocks": 5,
+     "code": "",
+     "message": "",
+     "total_chars": 0,
+     "material_id": "mat-defca14dc6ddd4380518bb1e",
+     "needs": 0,
+     "seconds": 1.782,
+     "repeat": 0,
+     "url": "https://github.com/psf/requests"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "github-issue",
+   "url": "https://github.com/psf/requests/issues/1",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://github.com/psf/requests/issues/1",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://github.com/psf/requests/issues/1",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1309,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 0,
+     "material_id": "mat-7546b31900d3cd0ad11f65f8",
+     "needs": 0,
+     "seconds": 1.233,
+     "repeat": 0,
+     "url": "https://github.com/psf/requests/issues/1"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "gitlab-readme",
+   "url": "https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8261,
+     "blocks": 26,
+     "code": "",
+     "message": "",
+     "total_chars": 10667,
+     "material_id": "mat-fc8e14ef9a92fc3a0ccb67eb",
+     "needs": 0,
+     "seconds": 15.839,
+     "repeat": 0,
+     "url": "https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "github-blob",
+   "url": "https://github.com/psf/requests/blob/main/README.md",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "503",
+    "final_url": "https://github.com/psf/requests/blob/main/README.md",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "503",
+      "final_url": "https://github.com/psf/requests/blob/main/README.md",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3276,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 0,
+     "material_id": "mat-ba23955053f79cd5fc0ff792",
+     "needs": 0,
+     "seconds": 0.977,
+     "repeat": 0,
+     "url": "https://github.com/psf/requests/blob/main/README.md"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "pypi",
+   "url": "https://pypi.org/project/requests/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://pypi.org/project/requests/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://pypi.org/project/requests/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 9550,
+     "blocks": 218,
+     "code": "",
+     "message": "",
+     "total_chars": 18518,
+     "material_id": "mat-3c2f7d6e8cbe3302b7cc32d0",
+     "needs": 0,
+     "seconds": 0.835,
+     "repeat": 0,
+     "url": "https://pypi.org/project/requests/"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "npm",
+   "url": "https://www.npmjs.com/package/express",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.npmjs.com/package/express",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "403",
+      "final_url": "https://www.npmjs.com/package/express",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8013,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 10095,
+     "material_id": "mat-3815cf75f41b706a16ab1393",
+     "needs": 0,
+     "seconds": 1.246,
+     "repeat": 0,
+     "url": "https://www.npmjs.com/package/express"
+    }
+   ]
+  },
+  {
+   "family": "code",
+   "label": "gist",
+   "url": "https://gist.github.com/kennethreitz/973705",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://gist.github.com/kennethreitz/973705",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://gist.github.com/kennethreitz/973705",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.161,
+     "repeat": 0,
+     "url": "https://gist.github.com/kennethreitz/973705"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "stackoverflow",
+   "url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "403",
+      "final_url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8081,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 14160,
+     "material_id": "mat-462fb7b2ba40a312e21dcaf5",
+     "needs": 0,
+     "seconds": 1.6,
+     "repeat": 0,
+     "url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "hackernews",
+   "url": "https://news.ycombinator.com/item?id=1",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "419",
+    "final_url": "https://news.ycombinator.com/item?id=1",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "419",
+      "final_url": "https://news.ycombinator.com/item?id=1",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 507,
+     "blocks": 5,
+     "code": "",
+     "message": "",
+     "total_chars": 481,
+     "material_id": "mat-01e20d1a8a1aeec6a984cb85",
+     "needs": 0,
+     "seconds": 22.992,
+     "repeat": 0,
+     "url": "https://news.ycombinator.com/item?id=1"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "reddit",
+   "url": "https://www.reddit.com/r/Python/comments/1c0v7q/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.reddit.com/r/Python/comments/1c0v7q/",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.reddit.com/r/Python/comments/1c0v7q/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.166,
+     "repeat": 0,
+     "url": "https://www.reddit.com/r/Python/comments/1c0v7q/"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "discourse",
+   "url": "https://meta.discourse.org/t/what-is-discourse/1",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://meta.discourse.org/t/new-to-discourse-start-here/1",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://meta.discourse.org/t/new-to-discourse-start-here/1",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3569,
+     "blocks": 13,
+     "code": "",
+     "message": "",
+     "total_chars": 3285,
+     "material_id": "mat-6006d969ca519e1e9c747ba9",
+     "needs": 0,
+     "seconds": 2.124,
+     "repeat": 0,
+     "url": "https://meta.discourse.org/t/what-is-discourse/1"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "devto",
+   "url": "https://dev.to/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://dev.to/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://dev.to/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 5925,
+     "blocks": 34,
+     "code": "",
+     "message": "",
+     "total_chars": 4801,
+     "material_id": "mat-2971e438f03c49cbee6b38f6",
+     "needs": 0,
+     "seconds": 2.331,
+     "repeat": 0,
+     "url": "https://dev.to/"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "discourse-mozilla",
+   "url": "https://discourse.mozilla.org/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://discourse.mozilla.org/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://discourse.mozilla.org/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3050,
+     "blocks": 22,
+     "code": "",
+     "message": "",
+     "total_chars": 2805,
+     "material_id": "mat-4fb23a1d74797a901ae6af18",
+     "needs": 0,
+     "seconds": 1.415,
+     "repeat": 0,
+     "url": "https://discourse.mozilla.org/"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "arduino-forum",
+   "url": "https://forum.arduino.cc/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://forum.arduino.cc/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://forum.arduino.cc/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 503,
+     "blocks": 10,
+     "code": "",
+     "message": "",
+     "total_chars": 385,
+     "material_id": "mat-9343428678af338595e110bf",
+     "needs": 0,
+     "seconds": 1.397,
+     "repeat": 0,
+     "url": "https://forum.arduino.cc/"
+    }
+   ]
+  },
+  {
+   "family": "forum",
+   "label": "lobsters",
+   "url": "https://lobste.rs/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://lobste.rs/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://lobste.rs/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 4046,
+     "blocks": 39,
+     "code": "",
+     "message": "",
+     "total_chars": 3053,
+     "material_id": "mat-0a4c3b2e9ec0f007624e1390",
+     "needs": 0,
+     "seconds": 6.546,
+     "repeat": 0,
+     "url": "https://lobste.rs/"
+    }
+   ]
+  },
+  {
+   "family": "social",
+   "label": "x-profile",
+   "url": "https://x.com/OpenAI",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://x.com/OpenAI",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://x.com/OpenAI",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2046,
+     "blocks": 12,
+     "code": "",
+     "message": "",
+     "total_chars": 1985,
+     "material_id": "mat-3d79adf77e09e2e4bbf72c87",
+     "needs": 0,
+     "seconds": 52.004,
+     "repeat": 0,
+     "url": "https://x.com/OpenAI"
+    }
+   ]
+  },
+  {
+   "family": "social",
+   "label": "mastodon",
+   "url": "https://mastodon.social/@Gargron",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://mastodon.social/@Gargron",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://mastodon.social/@Gargron",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://mastodon.social/@Gargron\", waiting until \"commit\"",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 81.615,
+     "repeat": 0,
+     "url": "https://mastodon.social/@Gargron"
+    }
+   ]
+  },
+  {
+   "family": "social",
+   "label": "bluesky",
+   "url": "https://bsky.app/profile/bsky.app",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://bsky.app/profile/bsky.app",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://bsky.app/profile/bsky.app",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://bsky.app/profile/bsky.app\", waiting until \"commit\"",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 82.247,
+     "repeat": 0,
+     "url": "https://bsky.app/profile/bsky.app"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "youtube",
+   "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.youtube.com/watch?v=aircAruvnKk",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.youtube.com/watch?v=aircAruvnKk",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.162,
+     "repeat": 0,
+     "url": "https://www.youtube.com/watch?v=aircAruvnKk"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "bilibili",
+   "url": "https://www.bilibili.com/video/BV1GJ411x7h7",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bilibili.com/video/BV1GJ411x7h7/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.bilibili.com/video/BV1GJ411x7h7/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1414,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 1370,
+     "material_id": "mat-1b32de4c366c3f4330572d07",
+     "needs": 0,
+     "seconds": 6.682,
+     "repeat": 0,
+     "url": "https://www.bilibili.com/video/BV1GJ411x7h7"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "youku",
+   "url": "https://v.youku.com/v_show/id_XNTk1ODQ0MjAw.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://v.youku.com/v_show/id_XNTk1ODQ0MjAw.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://v.youku.com/v_show/id_XNTk1ODQ0MjAw.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 1065,
+     "blocks": 14,
+     "code": "",
+     "message": "",
+     "total_chars": 1026,
+     "material_id": "mat-18c555efe629cb6869bf42ec",
+     "needs": 0,
+     "seconds": 1.025,
+     "repeat": 0,
+     "url": "https://v.youku.com/v_show/id_XNTk1ODQ0MjAw.html"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "peertube",
+   "url": "https://framatube.org/w/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://framatube.org/w/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://framatube.org/w/9c9de5e8-0a1e-484a-b099-e80766180a6d",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 2918,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 2901,
+     "material_id": "mat-3d8539883a9e58d47a8d2c80",
+     "needs": 0,
+     "seconds": 1.751,
+     "repeat": 0,
+     "url": "https://framatube.org/w/9c9de5e8-0a1e-484a-b099-e80766180a6d"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "vimeo",
+   "url": "https://vimeo.com/76979871",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://vimeo.com/76979871",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://vimeo.com/76979871",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.162,
+     "repeat": 0,
+     "url": "https://vimeo.com/76979871"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "tiktok",
+   "url": "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.tiktok.com/@scout2015/video/6718335390845095173",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.163,
+     "repeat": 0,
+     "url": "https://www.tiktok.com/@scout2015/video/6718335390845095173"
+    }
+   ]
+  },
+  {
+   "family": "video",
+   "label": "ted-talk",
+   "url": "https://www.ted.com/talks/chimamanda_ngozi_adichie_the_danger_of_a_single_story",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ted.com/talks/chimamanda_ngozi_adichie_the_danger_of_a_single_story",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ted.com/talks/chimamanda_ngozi_adichie_the_danger_of_a_single_story",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 541,
+     "blocks": 5,
+     "code": "",
+     "message": "",
+     "total_chars": 448,
+     "material_id": "mat-78d3fd48376a5ed0662b620d",
+     "needs": 0,
+     "seconds": 1.18,
+     "repeat": 0,
+     "url": "https://www.ted.com/talks/chimamanda_ngozi_adichie_the_danger_of_a_single_story"
+    }
+   ]
+  },
+  {
+   "family": "audio",
+   "label": "simplecast-podcast",
+   "url": "https://feeds.simplecast.com/54nAGcIl",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://feeds.simplecast.com/54nAGcIl",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://feeds.simplecast.com/54nAGcIl",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7282,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 31689,
+     "material_id": "mat-19e65232da49193ec54c5a5d",
+     "needs": 0,
+     "seconds": 15.766,
+     "repeat": 0,
+     "url": "https://feeds.simplecast.com/54nAGcIl"
+    }
+   ]
+  },
+  {
+   "family": "audio",
+   "label": "soundcloud",
+   "url": "https://soundcloud.com/forss/flickermood",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://soundcloud.com/forss/flickermood",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://soundcloud.com/forss/flickermood",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 372,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 306,
+     "material_id": "mat-8499b0ad0afd8fda41bf663c",
+     "needs": 0,
+     "seconds": 22.244,
+     "repeat": 0,
+     "url": "https://soundcloud.com/forss/flickermood"
+    }
+   ]
+  },
+  {
+   "family": "social",
+   "label": "douban-group",
+   "url": "https://www.douban.com/group/topic/30678422/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.douban.com/group/topic/30678422/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.douban.com/group/topic/30678422/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1272,
+     "blocks": 19,
+     "code": "",
+     "message": "",
+     "total_chars": 1053,
+     "material_id": "mat-6c181ee68b9168a367e8c997",
+     "needs": 0,
+     "seconds": 1.846,
+     "repeat": 0,
+     "url": "https://www.douban.com/group/topic/30678422/"
+    }
+   ]
+  },
+  {
+   "family": "audio",
+   "label": "ximalaya-album",
+   "url": "https://www.ximalaya.com/album/316137",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ximalaya.com/album/316137",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ximalaya.com/album/316137",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 452,
+     "blocks": 16,
+     "code": "",
+     "message": "",
+     "total_chars": 404,
+     "material_id": "mat-b3f7047bc99d1d29c77cb3c1",
+     "needs": 0,
+     "seconds": 11.994,
+     "repeat": 0,
+     "url": "https://www.ximalaya.com/album/316137"
+    }
+   ]
+  },
+  {
+   "family": "audio",
+   "label": "apple-podcast",
+   "url": "https://podcasts.apple.com/us/podcast/the-daily/id1200361736",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://podcasts.apple.com/cn/new",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://podcasts.apple.com/cn/new",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8476,
+     "blocks": 40,
+     "code": "",
+     "message": "",
+     "total_chars": 31935,
+     "material_id": "mat-fa4241b4d414f6cf7a47ccf2",
+     "needs": 0,
+     "seconds": 2.576,
+     "repeat": 0,
+     "url": "https://podcasts.apple.com/us/podcast/the-daily/id1200361736"
+    }
+   ]
+  },
+  {
+   "family": "audio",
+   "label": "spotify-episode",
+   "url": "https://open.spotify.com/episode/7makk4oTQel546B0PZlDM5",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "unreachable",
+    "code": "000",
+    "final_url": "",
+    "via": "",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "000",
+      "final_url": "",
+      "note": "Exceeded maximum allowed redirects.",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "The source exceeded the redirect limit",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 21.686,
+     "repeat": 0,
+     "url": "https://open.spotify.com/episode/7makk4oTQel546B0PZlDM5"
+    }
+   ]
+  },
+  {
+   "family": "image",
+   "label": "pinterest",
+   "url": "https://www.pinterest.com/pin/1139481143253437748/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.pinterest.com/pin/1139481143253437748/",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.pinterest.com/pin/1139481143253437748/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 901,
+     "blocks": 10,
+     "code": "",
+     "message": "",
+     "total_chars": 703,
+     "material_id": "mat-2d179f8ae7b9d67fdcefcbbd",
+     "needs": 0,
+     "seconds": 21.595,
+     "repeat": 0,
+     "url": "https://www.pinterest.com/pin/1139481143253437748/"
+    }
+   ]
+  },
+  {
+   "family": "image",
+   "label": "unsplash",
+   "url": "https://unsplash.com/s/photos/ocean",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "401",
+    "final_url": "https://unsplash.com/.within.website?redir=%2Fs%2Fphotos%2Focean",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "401",
+      "final_url": "https://unsplash.com/.within.website?redir=%2Fs%2Fphotos%2Focean",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2890,
+     "blocks": 20,
+     "code": "",
+     "message": "",
+     "total_chars": 2741,
+     "material_id": "mat-36aa6b62b785ecc8a688bf43",
+     "needs": 0,
+     "seconds": 13.347,
+     "repeat": 0,
+     "url": "https://unsplash.com/s/photos/ocean"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "arxiv-abs",
+   "url": "https://arxiv.org/abs/1706.03762",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://arxiv.org/abs/1706.03762",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://arxiv.org/abs/1706.03762",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 4724,
+     "blocks": 20,
+     "code": "",
+     "message": "",
+     "total_chars": 4290,
+     "material_id": "mat-4fbeef2b667137ab20f62ac8",
+     "needs": 0,
+     "seconds": 1.102,
+     "repeat": 0,
+     "url": "https://arxiv.org/abs/1706.03762"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "arxiv-pdf",
+   "url": "https://arxiv.org/pdf/1706.03762",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://arxiv.org/pdf/1706.03762",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://arxiv.org/pdf/1706.03762",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7387,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 39615,
+     "material_id": "mat-95693f77c0be083a3cf4829d",
+     "needs": 0,
+     "seconds": 3.712,
+     "repeat": 0,
+     "url": "https://arxiv.org/pdf/1706.03762"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "rfc9110-pdf",
+   "url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7389,
+     "blocks": 9,
+     "code": "",
+     "message": "",
+     "total_chars": 461477,
+     "material_id": "mat-3eb2b452b95e501615355366",
+     "needs": 0,
+     "seconds": 2.667,
+     "repeat": 0,
+     "url": "https://www.rfc-editor.org/rfc/rfc9110.pdf"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "github-raw-md",
+   "url": "https://raw.githubusercontent.com/psf/requests/main/README.md",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://raw.githubusercontent.com/psf/requests/main/README.md",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://raw.githubusercontent.com/psf/requests/main/README.md",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3193,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 0,
+     "material_id": "mat-f708eeff021e8af534bc72e2",
+     "needs": 0,
+     "seconds": 0.838,
+     "repeat": 0,
+     "url": "https://raw.githubusercontent.com/psf/requests/main/README.md"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "rfc",
+   "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 12463,
+     "blocks": 215,
+     "code": "",
+     "message": "",
+     "total_chars": 433287,
+     "material_id": "mat-cb74dc203e8c3b67b03900a7",
+     "needs": 0,
+     "seconds": 2.411,
+     "repeat": 0,
+     "url": "https://www.rfc-editor.org/rfc/rfc9110.html"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "docx-calibre",
+   "url": "https://calibre-ebook.com/downloads/demos/demo.docx",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://calibre-ebook.com/downloads/demos/demo.docx",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://calibre-ebook.com/downloads/demos/demo.docx",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7276,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 8943,
+     "material_id": "mat-b5c926400234eed3783a6f27",
+     "needs": 0,
+     "seconds": 3.994,
+     "repeat": 0,
+     "url": "https://calibre-ebook.com/downloads/demos/demo.docx"
+    }
+   ]
+  },
+  {
+   "family": "document",
+   "label": "epub-gutenberg",
+   "url": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "503",
+    "final_url": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "503",
+      "final_url": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "Public page request failed (HTTPStatusError) for https://www.gutenberg.org/ebooks/1342.epub.noimages",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 3.894,
+     "repeat": 0,
+     "url": "https://www.gutenberg.org/ebooks/1342.epub.noimages"
+    }
+   ]
+  },
+  {
+   "family": "spa",
+   "label": "notion-public",
+   "url": "https://www.notion.so/product/ai",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.notion.com/product/ai",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "_ssl.c:999: The handshake operation timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.notion.com/product/ai",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8343,
+     "blocks": 41,
+     "code": "",
+     "message": "",
+     "total_chars": 7557,
+     "material_id": "mat-20b8062c522bcd14efdb78ed",
+     "needs": 0,
+     "seconds": 13.378,
+     "repeat": 0,
+     "url": "https://www.notion.so/product/ai"
+    }
+   ]
+  },
+  {
+   "family": "spa",
+   "label": "figma-community",
+   "url": "https://www.figma.com/community",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.figma.com/community",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.figma.com/community",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8128,
+     "blocks": 30,
+     "code": "",
+     "message": "",
+     "total_chars": 9926,
+     "material_id": "mat-65fb36ba8d4ef37b46484458",
+     "needs": 0,
+     "seconds": 18.336,
+     "repeat": 0,
+     "url": "https://www.figma.com/community"
+    }
+   ]
+  },
+  {
+   "family": "spa",
+   "label": "airtable-share",
+   "url": "https://airtable.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.airtable.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.airtable.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 3103,
+     "blocks": 20,
+     "code": "",
+     "message": "",
+     "total_chars": 2575,
+     "material_id": "mat-b8ca230da262ea357f708edd",
+     "needs": 0,
+     "seconds": 1.909,
+     "repeat": 0,
+     "url": "https://airtable.com/"
+    }
+   ]
+  },
+  {
+   "family": "spa",
+   "label": "google-sheets",
+   "url": "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.216,
+     "repeat": 0,
+     "url": "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "arstechnica-rss",
+   "url": "https://feeds.arstechnica.com/arstechnica/index",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://feeds.arstechnica.com/arstechnica/index",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://feeds.arstechnica.com/arstechnica/index",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 5964,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 5943,
+     "material_id": "mat-19de563f2d65ef61deb87720",
+     "needs": 0,
+     "seconds": 0.827,
+     "repeat": 0,
+     "url": "https://feeds.arstechnica.com/arstechnica/index"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "verge-rss",
+   "url": "https://www.theverge.com/rss/index.xml",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.theverge.com/rss/index.xml",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.theverge.com/rss/index.xml",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 5161,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 5152,
+     "material_id": "mat-5803e3f0b32d6dc6a5992335",
+     "needs": 0,
+     "seconds": 0.635,
+     "repeat": 0,
+     "url": "https://www.theverge.com/rss/index.xml"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "hn-rss",
+   "url": "https://news.ycombinator.com/rss",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "419",
+    "final_url": "https://news.ycombinator.com/rss",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "419",
+      "final_url": "https://news.ycombinator.com/rss",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 4714,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 4694,
+     "material_id": "mat-0f7f8dff8ceff2e250fe2efe",
+     "needs": 0,
+     "seconds": 51.412,
+     "repeat": 0,
+     "url": "https://news.ycombinator.com/rss"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "github-atom",
+   "url": "https://github.com/psf/requests/releases.atom",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://github.com/psf/requests/releases.atom",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://github.com/psf/requests/releases.atom",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3818,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 3805,
+     "material_id": "mat-c63b1e6bed342a3a4748babc",
+     "needs": 0,
+     "seconds": 17.521,
+     "repeat": 0,
+     "url": "https://github.com/psf/requests/releases.atom"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "ruanyf-atom",
+   "url": "https://www.ruanyifeng.com/blog/atom.xml",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ruanyifeng.com/blog/atom.xml",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ruanyifeng.com/blog/atom.xml",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 432,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 424,
+     "material_id": "mat-6ce90a8e020a6de065195cb4",
+     "needs": 0,
+     "seconds": 0.938,
+     "repeat": 0,
+     "url": "https://www.ruanyifeng.com/blog/atom.xml"
+    }
+   ]
+  },
+  {
+   "family": "feed",
+   "label": "ithome-rss",
+   "url": "https://www.ithome.com/rss/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ithome.com/rss/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ithome.com/rss/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8004,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 23474,
+     "material_id": "mat-00c9a2ebf7099de1710a1cc7",
+     "needs": 0,
+     "seconds": 0.469,
+     "repeat": 0,
+     "url": "https://www.ithome.com/rss/"
+    }
+   ]
+  },
+  {
+   "family": "api",
+   "label": "json-api",
+   "url": "https://api.github.com/repos/psf/requests",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://api.github.com/repos/psf/requests",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://api.github.com/repos/psf/requests",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 6685,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 6671,
+     "material_id": "mat-c6ddb5729acef21336dd3258",
+     "needs": 0,
+     "seconds": 1.121,
+     "repeat": 0,
+     "url": "https://api.github.com/repos/psf/requests"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "archive-org",
+   "url": "https://archive.org/details/nasa",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://archive.org/details/nasa",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://archive.org/details/nasa",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.205,
+     "repeat": 0,
+     "url": "https://archive.org/details/nasa"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "amazon",
+   "url": "https://www.amazon.com/dp/B08N5WRWNW",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.amazon.com/dp/B08N5WRWNW",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.amazon.com/dp/B08N5WRWNW",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "The source returned HTTP 404. This may be a removed or private item, an invalid share link, or an upstream proxy response; Envoy cannot distinguish these from the response alone.",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 1.197,
+     "repeat": 0,
+     "url": "https://www.amazon.com/dp/B08N5WRWNW"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "wikipedia-zh",
+   "url": "https://zh.wikipedia.org/wiki/%E5%A4%A7%E6%A8%A1%E5%9E%8B",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "429",
+    "final_url": "https://zh.wikipedia.org/wiki/%E5%A4%A7%E6%A8%A1%E5%9E%8B",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "[Errno 54] Connection reset by peer",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "429",
+      "final_url": "https://zh.wikipedia.org/wiki/%E5%A4%A7%E6%A8%A1%E5%9E%8B",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8144,
+     "blocks": 58,
+     "code": "",
+     "message": "",
+     "total_chars": 43577,
+     "material_id": "mat-659ba6620bbb337d9e045fae",
+     "needs": 0,
+     "seconds": 12.021,
+     "repeat": 0,
+     "url": "https://zh.wikipedia.org/wiki/%E5%A4%A7%E6%A8%A1%E5%9E%8B"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "36kr",
+   "url": "https://36kr.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://36kr.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://36kr.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 5669,
+     "blocks": 14,
+     "code": "",
+     "message": "",
+     "total_chars": 5655,
+     "material_id": "mat-e8643076f18b2642b35dc555",
+     "needs": 0,
+     "seconds": 13.51,
+     "repeat": 0,
+     "url": "https://36kr.com/"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "github-trending",
+   "url": "https://github.com/trending",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://github.com/trending",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://github.com/trending",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8269,
+     "blocks": 31,
+     "code": "",
+     "message": "",
+     "total_chars": 12926,
+     "material_id": "mat-5467e48f0cf3e6ed5d73372d",
+     "needs": 0,
+     "seconds": 3.498,
+     "repeat": 0,
+     "url": "https://github.com/trending"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "w3.org",
+   "url": "https://www.w3.org/TR/html52/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.w3.org/TR/html52/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "403",
+      "final_url": "https://www.w3.org/TR/html52/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8033,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 43086,
+     "material_id": "mat-0a4ada4f4188c603f412755c",
+     "needs": 0,
+     "seconds": 4.224,
+     "repeat": 0,
+     "url": "https://www.w3.org/TR/html52/"
+    }
+   ]
+  },
+  {
+   "family": "web",
+   "label": "agent-docs",
+   "url": "https://docs.anthropic.com/en/docs/overview",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://platform.claude.com/docs/en/intro",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "_ssl.c:999: The handshake operation timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://platform.claude.com/docs/en/intro",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 3160,
+     "blocks": 21,
+     "code": "",
+     "message": "",
+     "total_chars": 2841,
+     "material_id": "mat-cdbc2cb97d1d8d6aca404e9d",
+     "needs": 0,
+     "seconds": 20.614,
+     "repeat": 0,
+     "url": "https://docs.anthropic.com/en/docs/overview"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "youtube-youtu.be",
+   "url": "https://youtu.be/dQw4w9WgXcQ",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=youtu.be",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=youtu.be",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Media extractor resolved a non-public network address",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.525,
+     "repeat": 0,
+     "url": "https://youtu.be/dQw4w9WgXcQ"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "bilibili-av",
+   "url": "https://www.bilibili.com/video/BV1xx411c7mD",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bilibili.com/video/BV1xx411c7mD/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.bilibili.com/video/BV1xx411c7mD/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 2197,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 2190,
+     "material_id": "mat-89abfbbdf4c2b61512212d5a",
+     "needs": 0,
+     "seconds": 24.173,
+     "repeat": 0,
+     "url": "https://www.bilibili.com/video/BV1xx411c7mD"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "b23-bv",
+   "url": "https://b23.tv/BV1GJ411x7h7",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bilibili.com/video/BV1GJ411x7h7/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.bilibili.com/video/BV1GJ411x7h7/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 3269,
+     "blocks": 12,
+     "code": "",
+     "message": "",
+     "total_chars": 3167,
+     "material_id": "mat-f2e66072eef143424df55546",
+     "needs": 0,
+     "seconds": 27.116,
+     "repeat": 0,
+     "url": "https://b23.tv/BV1GJ411x7h7"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "b23-av",
+   "url": "https://b23.tv/av170001",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bilibili.com/video/av170001/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.bilibili.com/video/av170001/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 1830,
+     "blocks": 4,
+     "code": "",
+     "message": "",
+     "total_chars": 1780,
+     "material_id": "mat-ccd40118aa3e66bec023f0b2",
+     "needs": 0,
+     "seconds": 2.163,
+     "repeat": 0,
+     "url": "https://b23.tv/av170001"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "wechat-mp-platform",
+   "url": "https://mp.weixin.qq.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://mp.weixin.qq.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://mp.weixin.qq.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1133,
+     "blocks": 21,
+     "code": "",
+     "message": "",
+     "total_chars": 956,
+     "material_id": "mat-582273086f871790a87cb36e",
+     "needs": 0,
+     "seconds": 1.417,
+     "repeat": 0,
+     "url": "https://mp.weixin.qq.com/"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "wechat-channels-platform",
+   "url": "https://channels.weixin.qq.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://channels.weixin.qq.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://channels.weixin.qq.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "missing_capability",
+     "message": "Could not start the headless Envoy browser (Error)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.869,
+     "repeat": 0,
+     "url": "https://channels.weixin.qq.com/"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "xiaoyuzhou-podcast",
+   "url": "https://www.xiaoyuzhoufm.com/podcast/672444113f485d82405e768e",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.xiaoyuzhoufm.com/podcast/672444113f485d82405e768e",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.xiaoyuzhoufm.com/podcast/672444113f485d82405e768e",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7787,
+     "blocks": 6,
+     "code": "",
+     "message": "",
+     "total_chars": 21517,
+     "material_id": "mat-24aedfb4547b95502e000a48",
+     "needs": 0,
+     "seconds": 2.531,
+     "repeat": 0,
+     "url": "https://www.xiaoyuzhoufm.com/podcast/672444113f485d82405e768e"
+    }
+   ]
+  },
+  {
+   "family": "platforms",
+   "label": "instagram-reel",
+   "url": "https://www.instagram.com/reel/C3x0vQ0J6gF/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.instagram.com/reel/C3x0vQ0J6gF/",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.instagram.com/reel/C3x0vQ0J6gF/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "Public subtitle extraction failed (ERROR: [Instagram] C3x0vQ0J6gF: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --cookies for the authentication. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ for how to manually pass cookies. Otherwise, if the post is accessible in browser without ",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 64.031,
+     "repeat": 0,
+     "url": "https://www.instagram.com/reel/C3x0vQ0J6gF/"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "kuaishou-share",
+   "url": "https://www.kuaishou.com/f/X-1WVMwQuRjthjtv",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy?cc=share_copylink&kpf=PC_WEB&fid=3150695846&utm_campaign=pc_share&shareMethod=token&utm_medium=pc_share&kpn=KUAISHOU_VISION&subBiz=SINGLE_ROW_WEB&shareId=19155377020051&shareToken=X-1WVMwQuRjthjtv&source=SEARCH&shareMode=app&efid=3xjpddiwgnfszsw&shareObjectId=3x7xgbznn8g2mvy&utm_source=pc_share",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy?cc=share_copylink&kpf=PC_WEB&fid=3150695846&utm_campaign=pc_share&shareMethod=token&utm_medium=pc_share&kpn=KUAISHOU_VISION&subBiz=SINGLE_ROW_WEB&shareId=19155377020051&shareToken=X-1WVMwQuRjthjtv&source=SEARCH&shareMode=app&efid=3xjpddiwgnfszsw&shareObjectId=3x7xgbznn8g2mvy&utm_source=pc_share",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "empty_content",
+     "message": "The endpoint returned a JSON status stub instead of readable content",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 1.092,
+     "repeat": 0,
+     "url": "https://www.kuaishou.com/f/X-1WVMwQuRjthjtv"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "kuaishou-video",
+   "url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "empty_content",
+     "message": "The endpoint returned a JSON status stub instead of readable content",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.75,
+     "repeat": 0,
+     "url": "https://www.kuaishou.com/short-video/3x7xgbznn8g2mvy"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "xiaoyuzhou-episode",
+   "url": "https://www.xiaoyuzhoufm.com/episode/6a5f6a9fa3fec224d5a1200f",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.xiaoyuzhoufm.com/episode/6a5f6a9fa3fec224d5a1200f",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.xiaoyuzhoufm.com/episode/6a5f6a9fa3fec224d5a1200f",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2106,
+     "blocks": 7,
+     "code": "",
+     "message": "",
+     "total_chars": 2037,
+     "material_id": "mat-36f642ad9bc2eb9c2d81fd5b",
+     "needs": 0,
+     "seconds": 12.193,
+     "repeat": 0,
+     "url": "https://www.xiaoyuzhoufm.com/episode/6a5f6a9fa3fec224d5a1200f"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "podcast-rss-ifanr",
+   "url": "https://www.ifanr.com/feed",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ifanr.com/feed",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ifanr.com/feed",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 4108,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 4105,
+     "material_id": "mat-7e6aa43882669ad0fd8280ba",
+     "needs": 0,
+     "seconds": 0.678,
+     "repeat": 0,
+     "url": "https://www.ifanr.com/feed"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "podcast-rss-sspai",
+   "url": "https://sspai.com/feed",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://sspai.com/feed",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://sspai.com/feed",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1668,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 1665,
+     "material_id": "mat-23d8d8066a118060dbc1d182",
+     "needs": 0,
+     "seconds": 2.083,
+     "repeat": 0,
+     "url": "https://sspai.com/feed"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "sspai-post",
+   "url": "https://sspai.com/post/73595",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://sspai.com/post/73595",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://sspai.com/post/73595",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 1869,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 1847,
+     "material_id": "mat-d6f9f785b213f2419261bdd0",
+     "needs": 0,
+     "seconds": 10.552,
+     "repeat": 0,
+     "url": "https://sspai.com/post/73595"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "podcast-rss-geekpark",
+   "url": "https://www.geekpark.net/rss",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.geekpark.net/rss",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.geekpark.net/rss",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7387,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 15575,
+     "material_id": "mat-9a1725ef89bdcc02269d5fdb",
+     "needs": 0,
+     "seconds": 55.493,
+     "repeat": 0,
+     "url": "https://www.geekpark.net/rss"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "podcast-rss-36kr",
+   "url": "https://www.36kr.com/feed",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.36kr.com/feed",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.36kr.com/feed",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7430,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 81979,
+     "material_id": "mat-b4f7d7712408158565e834f6",
+     "needs": 0,
+     "seconds": 2.303,
+     "repeat": 0,
+     "url": "https://www.36kr.com/feed"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "douban-movie",
+   "url": "https://movie.douban.com/subject/1292052/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://sec.douban.com/c?r=https%3A%2F%2Fmovie.douban.com%2Fsubject%2F1292052%2F&_s=ba9ed94dc00dabdd4d6e5eaddc5de39588870c8ef27974bea64b9d0f0e3a754c&a=1",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://sec.douban.com/c?r=https%3A%2F%2Fmovie.douban.com%2Fsubject%2F1292052%2F&_s=ba9ed94dc00dabdd4d6e5eaddc5de39588870c8ef27974bea64b9d0f0e3a754c&a=1",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 628,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 615,
+     "material_id": "mat-8d5a272aa69b662078e243fd",
+     "needs": 0,
+     "seconds": 0.956,
+     "repeat": 0,
+     "url": "https://movie.douban.com/subject/1292052/"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "douban-book",
+   "url": "https://book.douban.com/subject/1084336/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://book.douban.com/subject/1084336/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://book.douban.com/subject/1084336/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 6857,
+     "blocks": 45,
+     "code": "",
+     "message": "",
+     "total_chars": 6260,
+     "material_id": "mat-066545a426615f605fff0930",
+     "needs": 0,
+     "seconds": 2.339,
+     "repeat": 0,
+     "url": "https://book.douban.com/subject/1084336/"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "cnblogs-article",
+   "url": "https://www.cnblogs.com/rossiXYZ/p/15553994.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.cnblogs.com/rossiXYZ/p/15553994.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.cnblogs.com/rossiXYZ/p/15553994.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8362,
+     "blocks": 35,
+     "code": "",
+     "message": "",
+     "total_chars": 12795,
+     "material_id": "mat-1c814f4f87da0e44b8f7caf3",
+     "needs": 0,
+     "seconds": 1.236,
+     "repeat": 0,
+     "url": "https://www.cnblogs.com/rossiXYZ/p/15553994.html"
+    }
+   ]
+  },
+  {
+   "family": "cn-platform",
+   "label": "juejin-post",
+   "url": "https://juejin.cn/post/6844903967407734797",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://juejin.cn/post/6844903967407734797",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://juejin.cn/post/6844903967407734797",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 3258,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 3238,
+     "material_id": "mat-2f823109e65464298ac16b23",
+     "needs": 0,
+     "seconds": 0.687,
+     "repeat": 0,
+     "url": "https://juejin.cn/post/6844903967407734797"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "ithome-home",
+   "url": "https://www.ithome.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ithome.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ithome.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7801,
+     "blocks": 41,
+     "code": "",
+     "message": "",
+     "total_chars": 26050,
+     "material_id": "mat-59a521b091477a01d8ed4258",
+     "needs": 0,
+     "seconds": 1.045,
+     "repeat": 0,
+     "url": "https://www.ithome.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "ifanr-home",
+   "url": "https://www.ifanr.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ifanr.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ifanr.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 6076,
+     "blocks": 55,
+     "code": "",
+     "message": "",
+     "total_chars": 4882,
+     "material_id": "mat-cd2e7e74c5f55906b4689e3a",
+     "needs": 0,
+     "seconds": 1.154,
+     "repeat": 0,
+     "url": "https://www.ifanr.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "pingwest-home",
+   "url": "https://www.pingwest.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.pingwest.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.pingwest.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 802,
+     "blocks": 10,
+     "code": "",
+     "message": "",
+     "total_chars": 785,
+     "material_id": "mat-110cbbe58e940482c8f7de4a",
+     "needs": 0,
+     "seconds": 1.245,
+     "repeat": 0,
+     "url": "https://www.pingwest.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "qbitai-home",
+   "url": "https://www.qbitai.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.qbitai.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.qbitai.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 2027,
+     "blocks": 45,
+     "code": "",
+     "message": "",
+     "total_chars": 1086,
+     "material_id": "mat-aa2579766b81c94d7d607a0c",
+     "needs": 0,
+     "seconds": 1.397,
+     "repeat": 0,
+     "url": "https://www.qbitai.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "solidot",
+   "url": "https://www.solidot.org/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.solidot.org/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.solidot.org/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8533,
+     "blocks": 40,
+     "code": "",
+     "message": "",
+     "total_chars": 9452,
+     "material_id": "mat-23b505963baf5e7e43173005",
+     "needs": 0,
+     "seconds": 10.352,
+     "repeat": 0,
+     "url": "https://www.solidot.org/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "guancha",
+   "url": "https://www.guancha.cn/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.guancha.cn/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.guancha.cn/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 12024,
+     "blocks": 189,
+     "code": "",
+     "message": "",
+     "total_chars": 12189,
+     "material_id": "mat-6be015f8274717eb505c2865",
+     "needs": 0,
+     "seconds": 1.294,
+     "repeat": 0,
+     "url": "https://www.guancha.cn/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "jiemian-home",
+   "url": "https://www.jiemian.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.jiemian.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.jiemian.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7236,
+     "blocks": 14,
+     "code": "",
+     "message": "",
+     "total_chars": 7208,
+     "material_id": "mat-1c2d1cfab4b0a7bc9fd61b63",
+     "needs": 0,
+     "seconds": 1.152,
+     "repeat": 0,
+     "url": "https://www.jiemian.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "infoq-home",
+   "url": "https://www.infoq.cn/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.infoq.cn/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.infoq.cn/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 9478,
+     "blocks": 79,
+     "code": "",
+     "message": "",
+     "total_chars": 7919,
+     "material_id": "mat-ec94f226fc9b94a72dbe283a",
+     "needs": 0,
+     "seconds": 2.065,
+     "repeat": 0,
+     "url": "https://www.infoq.cn/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "huxiu-home",
+   "url": "https://www.huxiu.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.huxiu.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.huxiu.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 380,
+     "blocks": 2,
+     "code": "",
+     "message": "",
+     "total_chars": 358,
+     "material_id": "mat-e7c156c5c44a00b50cce8fab",
+     "needs": 0,
+     "seconds": 1.481,
+     "repeat": 0,
+     "url": "https://www.huxiu.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "leiphone-home",
+   "url": "https://www.leiphone.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.leiphone.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.leiphone.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 4719,
+     "blocks": 36,
+     "code": "",
+     "message": "",
+     "total_chars": 3987,
+     "material_id": "mat-4a7c1bfc519fe0df47bb83fc",
+     "needs": 0,
+     "seconds": 1.301,
+     "repeat": 0,
+     "url": "https://www.leiphone.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "geekpark-home",
+   "url": "https://www.geekpark.net/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.geekpark.net/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "403",
+      "final_url": "https://www.geekpark.net/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 2600,
+     "blocks": 38,
+     "code": "",
+     "message": "",
+     "total_chars": 1672,
+     "material_id": "mat-a1fdca092bd33c6527a86469",
+     "needs": 0,
+     "seconds": 42.401,
+     "repeat": 0,
+     "url": "https://www.geekpark.net/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "cls-home",
+   "url": "https://www.cls.cn/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.cls.cn/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.cls.cn/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 6771,
+     "blocks": 21,
+     "code": "",
+     "message": "",
+     "total_chars": 6729,
+     "material_id": "mat-e75121f7558bee28e1369cd3",
+     "needs": 0,
+     "seconds": 1.378,
+     "repeat": 0,
+     "url": "https://www.cls.cn/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "yicai-home",
+   "url": "https://www.yicai.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.yicai.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.yicai.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 10931,
+     "blocks": 168,
+     "code": "",
+     "message": "",
+     "total_chars": 7470,
+     "material_id": "mat-9ce189b70336cc34e26f7d84",
+     "needs": 0,
+     "seconds": 1.315,
+     "repeat": 0,
+     "url": "https://www.yicai.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "caixin-home",
+   "url": "https://www.caixin.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.caixin.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.caixin.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 5313,
+     "blocks": 26,
+     "code": "",
+     "message": "",
+     "total_chars": 5207,
+     "material_id": "mat-0b54bdc8f76d57b3a4e5eaf8",
+     "needs": 0,
+     "seconds": 1.236,
+     "repeat": 0,
+     "url": "https://www.caixin.com/"
+    }
+   ]
+  },
+  {
+   "family": "cn-media",
+   "label": "wallstreetcn-home",
+   "url": "https://wallstreetcn.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://wallstreetcn.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://wallstreetcn.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 1869,
+     "blocks": 42,
+     "code": "",
+     "message": "",
+     "total_chars": 893,
+     "material_id": "mat-4b9489f887891efebce78b2e",
+     "needs": 0,
+     "seconds": 1.342,
+     "repeat": 0,
+     "url": "https://wallstreetcn.com/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "ruanyf-blog",
+   "url": "https://www.ruanyifeng.com/blog/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.ruanyifeng.com/blog/index.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.ruanyifeng.com/blog/index.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "readable",
+     "status": "ready",
+     "execution_state": "completed",
+     "chars": 552,
+     "blocks": 10,
+     "code": "",
+     "message": "",
+     "total_chars": 503,
+     "material_id": "mat-4b254ed895105f0e3b9a37c9",
+     "needs": 0,
+     "seconds": 3.553,
+     "repeat": 0,
+     "url": "https://www.ruanyifeng.com/blog/"
+    }
+   ]
+  },
+  {
+   "family": "image",
+   "label": "wikimedia-commons",
+   "url": "https://commons.wikimedia.org/wiki/Main_Page",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://commons.wikimedia.org/wiki/Main_Page",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "_ssl.c:999: The handshake operation timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://commons.wikimedia.org/wiki/Main_Page",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 5300,
+     "blocks": 16,
+     "code": "",
+     "message": "",
+     "total_chars": 5283,
+     "material_id": "mat-1bae5affcb7094bbd58fcc0c",
+     "needs": 0,
+     "seconds": 11.644,
+     "repeat": 0,
+     "url": "https://commons.wikimedia.org/wiki/Main_Page"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "zenn-home",
+   "url": "https://zenn.dev/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://zenn.dev/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://zenn.dev/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 953,
+     "blocks": 25,
+     "code": "",
+     "message": "",
+     "total_chars": 715,
+     "material_id": "mat-9aab48472cf3f8fe710d5014",
+     "needs": 0,
+     "seconds": 2.56,
+     "repeat": 0,
+     "url": "https://zenn.dev/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "qiita-home",
+   "url": "https://qiita.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://qiita.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://qiita.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 3593,
+     "blocks": 48,
+     "code": "",
+     "message": "",
+     "total_chars": 1990,
+     "material_id": "mat-855c1b8015c2313702db94d0",
+     "needs": 0,
+     "seconds": 2.227,
+     "repeat": 0,
+     "url": "https://qiita.com/"
+    }
+   ]
+  },
+  {
+   "family": "blog",
+   "label": "brendangregg-blog",
+   "url": "https://www.brendangregg.com/blog/index.html",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.brendangregg.com/blog/index.html",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.brendangregg.com/blog/index.html",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8020,
+     "blocks": 7,
+     "code": "",
+     "message": "",
+     "total_chars": 10447,
+     "material_id": "mat-6a5ceb18407e891a24f0b340",
+     "needs": 0,
+     "seconds": 1.864,
+     "repeat": 0,
+     "url": "https://www.brendangregg.com/blog/index.html"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "lwn-home",
+   "url": "https://lwn.net/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://lwn.net/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://lwn.net/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8546,
+     "blocks": 25,
+     "code": "",
+     "message": "",
+     "total_chars": 18820,
+     "material_id": "mat-466e4c39a1e01ed2aaecb401",
+     "needs": 0,
+     "seconds": 2.628,
+     "repeat": 0,
+     "url": "https://lwn.net/"
+    }
+   ]
+  },
+  {
+   "family": "news",
+   "label": "techcrunch-home",
+   "url": "https://techcrunch.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://techcrunch.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://techcrunch.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 10083,
+     "blocks": 108,
+     "code": "",
+     "message": "",
+     "total_chars": 4848,
+     "material_id": "mat-82d8f76b1e5b6f77e405b5f5",
+     "needs": 0,
+     "seconds": 1.609,
+     "repeat": 0,
+     "url": "https://techcrunch.com/"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "reddit-sub",
+   "url": "https://www.reddit.com/r/programming/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.reddit.com/r/programming/",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "200",
+      "final_url": "https://www.reddit.com/r/programming/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.274,
+     "repeat": 0,
+     "url": "https://www.reddit.com/r/programming/"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "substack-archive",
+   "url": "https://www.astralcodexten.com/archive",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.astralcodexten.com/archive",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.astralcodexten.com/archive",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 1210,
+     "blocks": 15,
+     "code": "",
+     "message": "",
+     "total_chars": 1168,
+     "material_id": "mat-875d4b7b208370f60f316ae1",
+     "needs": 0,
+     "seconds": 1.84,
+     "repeat": 0,
+     "url": "https://www.astralcodexten.com/archive"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "medium-tag",
+   "url": "https://medium.com/tag/machine-learning",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://medium.com/tag/machine-learning",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "403",
+      "final_url": "https://medium.com/tag/machine-learning",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "source_unavailable",
+     "message": "Only public HTTP(S) URLs are allowed (the host name resolves to a non-public address; a TUN proxy in fake-IP mode answers DNS with a placeholder from its own pool and routes the connection by name — if one is running here, list its pool in ENVOY_FAKE_IP_RANGES, the built-in default is 198.18.0.0/15)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 0.272,
+     "repeat": 0,
+     "url": "https://medium.com/tag/machine-learning"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "quora-question",
+   "url": "https://www.quora.com/What-is-machine-learning",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.quora.com/What-is-machine-learning",
+    "via": "proxy",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "000",
+      "final_url": "",
+      "note": "timed out",
+      "dead": false
+     },
+     {
+      "via": "proxy",
+      "proxy": "http://127.0.0.1:7897",
+      "code": "403",
+      "final_url": "https://www.quora.com/What-is-machine-learning",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "unreachable",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "network_error",
+     "message": "The source requires access that Envoy cannot provide. Page.goto: net::ERR_CONNECTION_RESET at https://www.quora.com/What-is-machine-learning\nCall log:\n  - navigating to \"https://www.quora.com/What-is-machine-learning\", waiting until \"commit\"",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 22.414,
+     "repeat": 0,
+     "url": "https://www.quora.com/What-is-machine-learning"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "bilibili-read",
+   "url": "https://www.bilibili.com/read/cv2",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://www.bilibili.com/read/cv2/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://www.bilibili.com/read/cv2/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 4158,
+     "blocks": 16,
+     "code": "",
+     "message": "",
+     "total_chars": 4121,
+     "material_id": "mat-15b12501bf3bab4b9b464e67",
+     "needs": 0,
+     "seconds": 12.811,
+     "repeat": 0,
+     "url": "https://www.bilibili.com/read/cv2"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "steam-app",
+   "url": "https://store.steampowered.com/app/570/Dota_2/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://store.steampowered.com/app/570/Dota_2/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://store.steampowered.com/app/570/Dota_2/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 7426,
+     "blocks": 24,
+     "code": "",
+     "message": "",
+     "total_chars": 7226,
+     "material_id": "mat-d267c447085b36f45912bfb1",
+     "needs": 0,
+     "seconds": 1.586,
+     "repeat": 0,
+     "url": "https://store.steampowered.com/app/570/Dota_2/"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "imdb-title",
+   "url": "https://www.imdb.com/title/tt0133093/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "202",
+    "final_url": "https://www.imdb.com/title/tt0133093/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "202",
+      "final_url": "https://www.imdb.com/title/tt0133093/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "missing_capability",
+     "message": "Could not start the headless Envoy browser (Error)",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 0,
+     "seconds": 1.169,
+     "repeat": 0,
+     "url": "https://www.imdb.com/title/tt0133093/"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "producthunt-home",
+   "url": "https://www.producthunt.com/",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "403",
+    "final_url": "https://www.producthunt.com/",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "403",
+      "final_url": "https://www.producthunt.com/",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "blocked",
+     "status": "blocked",
+     "execution_state": "completed",
+     "chars": 0,
+     "blocks": 0,
+     "code": "challenge_required",
+     "message": "The source requires access that Envoy cannot provide. The page blocks isolated headless reading with login or security verification; Envoy does not open a window from a non-interactive session. Run the read yourself in a terminal with visible browser mode enabled, or import cookies.",
+     "total_chars": 0,
+     "material_id": "",
+     "needs": 1,
+     "seconds": 16.64,
+     "repeat": 0,
+     "url": "https://www.producthunt.com/"
+    }
+   ]
+  },
+  {
+   "family": "round-22",
+   "label": "github-release",
+   "url": "https://github.com/regrevia/Envoy/releases/tag/v0.1.26",
+   "risk_host": false,
+   "dead": false,
+   "precheck": {
+    "status": "ok",
+    "code": "200",
+    "final_url": "https://github.com/regrevia/Envoy/releases/tag/v0.1.26",
+    "via": "direct",
+    "attempts": [
+     {
+      "via": "direct",
+      "proxy": null,
+      "code": "200",
+      "final_url": "https://github.com/regrevia/Envoy/releases/tag/v0.1.26",
+      "note": "",
+      "dead": false
+     }
+    ]
+   },
+   "runs": [
+    {
+     "verdict": "partial",
+     "status": "partial",
+     "execution_state": "completed",
+     "chars": 8557,
+     "blocks": 60,
+     "code": "",
+     "message": "",
+     "total_chars": 54574,
+     "material_id": "mat-5dd525fadf1f959f9ff78a35",
+     "needs": 0,
+     "seconds": 57.985,
+     "repeat": 0,
+     "url": "https://github.com/regrevia/Envoy/releases/tag/v0.1.26"
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "total": 135,
+  "dead": 0,
+  "denominator_after_dead": 135,
+  "risk_control_excluded": 0,
+  "all": {
+   "scope": "all",
+   "denominator": 135,
+   "readable": 35,
+   "partial": 72,
+   "empty": 0,
+   "truncated": 0,
+   "blocked": 12,
+   "unreachable": 16,
+   "failed": 0,
+   "usable": 107,
+   "usable_rate": 0.793,
+   "reachable_denominator": 119,
+   "reachable_readable_rate": 0.294,
+   "reachable_usable_rate": 0.899,
+   "by_family": {
+    "reference": {
+     "readable": 3,
+     "partial": 6,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "news": {
+     "readable": 0,
+     "partial": 10,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "blog": {
+     "readable": 2,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "code": {
+     "readable": 3,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "forum": {
+     "readable": 3,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "social": {
+     "readable": 1,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 2,
+     "failed": 0
+    },
+    "video": {
+     "readable": 3,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 3,
+     "failed": 0
+    },
+    "audio": {
+     "readable": 1,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "image": {
+     "readable": 1,
+     "partial": 2,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "document": {
+     "readable": 2,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "spa": {
+     "readable": 0,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "feed": {
+     "readable": 5,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "api": {
+     "readable": 1,
+     "partial": 0,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "web": {
+     "readable": 0,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 2,
+     "failed": 0
+    },
+    "platforms": {
+     "readable": 2,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 3,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "cn-platform": {
+     "readable": 5,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "cn-media": {
+     "readable": 3,
+     "partial": 12,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "round-22": {
+     "readable": 0,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 3,
+     "failed": 0
+    }
+   },
+   "latency": {
+    "n": 135,
+    "mean": 8.5,
+    "p50": 1.65,
+    "p90": 22.02,
+    "max": 82.25
+   }
+  },
+  "no_risk": {
+   "scope": "no_risk",
+   "denominator": 135,
+   "readable": 35,
+   "partial": 72,
+   "empty": 0,
+   "truncated": 0,
+   "blocked": 12,
+   "unreachable": 16,
+   "failed": 0,
+   "usable": 107,
+   "usable_rate": 0.793,
+   "reachable_denominator": 119,
+   "reachable_readable_rate": 0.294,
+   "reachable_usable_rate": 0.899,
+   "by_family": {
+    "reference": {
+     "readable": 3,
+     "partial": 6,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "news": {
+     "readable": 0,
+     "partial": 10,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "blog": {
+     "readable": 2,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "code": {
+     "readable": 3,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "forum": {
+     "readable": 3,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "social": {
+     "readable": 1,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 2,
+     "failed": 0
+    },
+    "video": {
+     "readable": 3,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 3,
+     "failed": 0
+    },
+    "audio": {
+     "readable": 1,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "image": {
+     "readable": 1,
+     "partial": 2,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "document": {
+     "readable": 2,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 1,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "spa": {
+     "readable": 0,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 1,
+     "failed": 0
+    },
+    "feed": {
+     "readable": 5,
+     "partial": 1,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "api": {
+     "readable": 1,
+     "partial": 0,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "web": {
+     "readable": 0,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 2,
+     "failed": 0
+    },
+    "platforms": {
+     "readable": 2,
+     "partial": 3,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 3,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "cn-platform": {
+     "readable": 5,
+     "partial": 5,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "cn-media": {
+     "readable": 3,
+     "partial": 12,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 0,
+     "unreachable": 0,
+     "failed": 0
+    },
+    "round-22": {
+     "readable": 0,
+     "partial": 4,
+     "empty": 0,
+     "truncated": 0,
+     "blocked": 2,
+     "unreachable": 3,
+     "failed": 0
+    }
+   },
+   "latency": {
+    "n": 135,
+    "mean": 8.5,
+    "p50": 1.65,
+    "p90": 22.02,
+    "max": 82.25
+   }
+  }
+ },
+ "jitter": {
+  "repeats": 1,
+  "entries": 135,
+  "verdict_flip_count": 0,
+  "verdict_flip_rate": 0.0,
+  "status_flip_count": 0,
+  "verdict_flips": [],
+  "latency_delta": {
+   "n": 0,
+   "mean": 0.0,
+   "p50": 0.0,
+   "p90": 0.0,
+   "max": 0.0
+  }
+ },
+ "skipped_risk": [
+  {
+   "family": "social",
+   "label": "zhihu",
+   "url": "https://www.zhihu.com/question/19550224"
+  },
+  {
+   "family": "social",
+   "label": "weibo",
+   "url": "https://weibo.com/u/1642904381"
+  },
+  {
+   "family": "cn-platform",
+   "label": "douyin-video",
+   "url": "https://www.douyin.com/video/7698386448961683813"
+  },
+  {
+   "family": "cn-platform",
+   "label": "douyin-short",
+   "url": "https://v.douyin.com/iRNBho6u/"
+  }
+ ]
+}

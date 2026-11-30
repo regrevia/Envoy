@@ -11211,9 +11211,9 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         return _blocked(
             request,
             ErrorCode.UNSUPPORTED_SOURCE,
-            "This link selects a set of videos, not one. "
-            "Pass one item link (a watch?v=... or /video/BV... URL), or enumerate the "
-            "set with envoy_discover on the creator space or the collection link",
+            "This link selects a set of items, not one. "
+            "Pass the link of a single item (one video or post), or enumerate the "
+            "set with envoy_discover on the collection or the creator's page",
             details={"reader": "collection_guard"},
         )
     if not request.scope.include_visual:
@@ -11613,6 +11613,35 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 "the platform returned its own error page instead of content.",
                 details={"diagnosis": "source_not_found"},
             )
+        if (
+            _looks_like_login_wall(title, text)
+            and not browser_attempted
+            and is_marketplace_page(str(source_url or ""))
+        ):
+            # A marketplace sign-in is usually a layer over a page the site will
+            # still render: Taobao and JD both draw the form on top of the
+            # content and leave it reachable once something closes it. The
+            # isolated browser is what closes it (dismissal, then a full-viewport
+            # strip), so ask it before deciding a human has to sign in.
+            browser_page, browser_error = _read_with_isolated_browser(
+                request,
+                source_url,
+                dns_cache,
+            )
+            browser_attempted = True
+            if browser_page is not None:
+                browser_used = True
+                final_url, html = browser_page.url, browser_page.html
+                browser_snapshot = browser_page
+                browser_snapshot_for_video = _browser_page_has_video(
+                    browser_page,
+                    request.source.kind.value,
+                )
+                parser = _PageParser()
+                parser.feed(html)
+                title = _clean_text(parser.title_parts) or final_url
+                source_text_truncated = _source_text_was_truncated(parser.text_parts)
+                text = _clean_text(parser.text_parts)
         if (
             _looks_like_login_wall(title, text)
             and _looks_like_login_form(title, text)

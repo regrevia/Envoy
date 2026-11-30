@@ -3,6 +3,7 @@ from __future__ import annotations
 from .netpolicy import detected_proxy, explicit_proxy, proxy_plan
 
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -13,6 +14,89 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
+
+# Playwright's default UA says `HeadlessChrome`, which several Chinese
+# marketplaces answer with a 35-character 「非法访问」 block page regardless of
+# whether a real page would have rendered. The browser here *is* desktop
+# Chromium, so it presents itself as one.
+_DESKTOP_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+# A matching UA alone is not enough: the automation surface is read from
+# `navigator.webdriver` before any text renders, and the answer is the same
+# short block page. These are the automation tells this browser actually has,
+# removed at document start so a page sees a plain desktop Chrome.
+# `webdriver` lives on Navigator.prototype, so an own-property getter would
+# still leave `'webdriver' in navigator` true and a detector reads that as
+# "automated" whatever the getter returns. Deleting the prototype member is the
+# only form that answers the question the way a plain browser does. Everything
+# else a page checks here is already real (locale, plugins, UA) because the
+# launch passes them to Chromium; overriding a real PluginArray with a plain
+# array is itself the tell, so this script leaves those alone.
+_STEALTH_INIT_SCRIPT = """
+// Three things separate headless Chromium from the desktop Chrome its UA
+// claims, and each is read before any text renders.
+//
+// `webdriver` lives on Navigator.prototype, so an own-property getter leaves
+// `'webdriver' in navigator` true and a detector reads that as automated
+// whatever the getter returns; the prototype member is deleted instead.
+//
+// Headless ships no PDF plugins while a real desktop Chrome has five, and
+// replacing `navigator.plugins` with a plain array fails the type check that
+// looks for a PluginArray. Filling the real object's prototype keeps both the
+// type and the count right.
+//
+// A single-entry `languages` is what a bare `--lang` produces; a zh-CN desktop
+// Chrome reports the language and its fallbacks.
+try {
+  var navProto = Object.getPrototypeOf(navigator);
+  try { delete navProto.webdriver; } catch (e) {}
+  if ('webdriver' in navigator) {
+    Object.defineProperty(navigator, 'webdriver', {get: () => undefined, configurable: true});
+  }
+  if (!navigator.languages || navigator.languages.length < 2) {
+    Object.defineProperty(navProto, 'languages', {
+      get: () => ['zh-CN', 'zh', 'en'], configurable: true
+    });
+  }
+  var plugins = navigator.plugins;
+  if (plugins && plugins.length === 0) {
+    var names = [
+      ['PDF Viewer', 'internal-pdf-viewer'],
+      ['Chrome PDF Viewer', 'internal-pdf-viewer'],
+      ['Chromium PDF Viewer', 'internal-pdf-viewer'],
+      ['Microsoft Edge PDF Viewer', 'internal-pdf-viewer'],
+      ['WebKit built-in PDF', 'internal-pdf-viewer']
+    ];
+    // A page tells a real plugin from a stand-in by the tag its entries report:
+    // `plugins[0].toString()` has to be '[object Plugin]', not '[object Object]'.
+    var fake = names.map(function (pair) {
+      return {
+        name: pair[0], filename: pair[1],
+        description: 'Portable Document Format', length: 1,
+        [Symbol.toStringTag]: 'Plugin'
+      };
+    });
+    var pluginProto = Object.getPrototypeOf(plugins);
+    Object.defineProperty(pluginProto, 'length', {get: () => fake.length, configurable: true});
+    Object.defineProperty(pluginProto, 'item', {
+      value: function (i) { return fake[i] || null; }, configurable: true
+    });
+    Object.defineProperty(pluginProto, 'namedItem', {
+      value: function (n) {
+        for (var i = 0; i < fake.length; i++) { if (fake[i].name === n) { return fake[i]; } }
+        return null;
+      }, configurable: true
+    });
+    fake.forEach(function (plugin, i) {
+      Object.defineProperty(pluginProto, i, {get: () => plugin, configurable: true});
+    });
+  }
+  window.chrome = window.chrome || {runtime: {}};
+} catch (e) {}
+"""
 
 _CHALLENGE_MARKERS = (
     "验证码",
@@ -839,6 +923,40 @@ def _guard_route(route, dns_cache: dict[str, str]) -> None:
         route.abort("blockedbyclient")
 
 
+def _dwell_like_a_person(page, timeout_ms: int) -> None:
+    """Land on a page the way a person's browser does.
+
+    A tab that opens and is read inside one frame is the cheapest signal a feed
+    can use against a caller: no pointer movement, no scroll, no time spent.
+    This adds the three gestures that always come with a real arrival — a
+    pointer travelling to the content, one small scroll, a pause — and never
+    fails a read when the page cannot play them.
+    """
+
+    try:
+        box = page.viewport_size or {"width": 1280, "height": 900}
+        width, height = int(box["width"]), int(box["height"])
+    except Exception:
+        width, height = 1280, 900
+    try:
+        page.mouse.move(width * 0.5, height * 0.32)
+        page.mouse.move(width * 0.44, height * 0.58, steps=12)
+    except Exception:
+        pass
+    try:
+        page.wait_for_timeout(random.randint(140, 320))
+    except Exception:
+        pass
+    try:
+        page.mouse.wheel(0, random.randint(140, 520))
+    except Exception:
+        pass
+    try:
+        page.wait_for_timeout(min(max(timeout_ms // 8, 200), 900))
+    except Exception:
+        pass
+
+
 def _navigate(context, page, url: str, dns_cache: dict[str, str], timeout_ms: int) -> None:
     context.route("**/*", lambda route: _guard_route(route, dns_cache))
     page.goto(url, wait_until="commit", timeout=timeout_ms)
@@ -857,6 +975,7 @@ def _navigate(context, page, url: str, dns_cache: dict[str, str], timeout_ms: in
         )
     except Exception:
         pass
+    _dwell_like_a_person(page, timeout_ms)
 
 
 def _dismiss_overlays(page) -> int:
@@ -1174,6 +1293,45 @@ def _apply_imported_cookies(context, source_url: str) -> int:
     return len(cookies)
 
 
+def persistent_context_kwargs(headless: bool, proxy_server: str | None = None) -> dict:
+    """The launch arguments every Envoy browser shares.
+
+    Three legs open this profile -- the isolated reader, the sign-in window and
+    the sign-in worker -- and they all reach the same hosts. A leg that
+    presented a different UA, locale or timezone from the others handed the
+    page an inconsistency to score, so the properties live here once and each
+    caller passes the result to `launch_persistent_context`.
+    """
+
+    browser_args = ["--disable-dev-shm-usage"]
+    if proxy_server:
+        browser_args.append(f"--proxy-server={proxy_server}")
+    else:
+        # Signing in has to happen on the same egress the later read uses, so
+        # the direct path is explicit rather than inherited from the shell.
+        browser_args.append("--no-proxy-server")
+    kwargs = {
+        "headless": headless,
+        "args": browser_args,
+        "service_workers": "block",
+        "user_agent": _DESKTOP_USER_AGENT,
+        "locale": "zh-CN",
+        "timezone_id": "Asia/Shanghai",
+    }
+    if not headless:
+        kwargs["args"].append("--new-window")
+    return kwargs
+
+
+def harden_context(context) -> None:
+    """Install the automation tells remover on an already-created context."""
+
+    try:
+        context.add_init_script(_STEALTH_INIT_SCRIPT)
+    except Exception:
+        pass
+
+
 def read_page(
     source_url: str,
     *,
@@ -1234,18 +1392,7 @@ def read_page(
 
     with playwright_factory() as playwright:
         def launch(headless: bool, proxy_server: str | None):
-            browser_args = ["--disable-dev-shm-usage"]
-            if proxy_server:
-                browser_args.append(f"--proxy-server={proxy_server}")
-            else:
-                browser_args.append("--no-proxy-server")
-            kwargs = {
-                "headless": headless,
-                "args": browser_args,
-                "service_workers": "block",
-            }
-            if not headless:
-                kwargs["args"].append("--new-window")
+            kwargs = persistent_context_kwargs(headless, proxy_server)
             try:
                 context = playwright.chromium.launch_persistent_context(str(profile), **kwargs)
             except Exception as exc:
@@ -1254,6 +1401,7 @@ def read_page(
                     f"Could not start the {mode} Envoy browser ({type(exc).__name__})"
                 ) from exc
             _apply_imported_cookies(context, source_url)
+            harden_context(context)
             return context
 
         challenge_proxy: str | None = None
