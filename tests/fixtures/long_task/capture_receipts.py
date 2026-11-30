@@ -285,6 +285,7 @@ def test_capture_page_video_asr_partial(tmp_path, monkeypatch):
     request = ReadRequest.model_validate({
         "request_id": "capture-page-asr-partial",
         "source": {"url": PAGE_URL, "kind": "video"},
+        "scope": {"include_visual": True},
         "budget": {
             "max_response_chars": 20_000,
             "max_response_tokens": 8_000,

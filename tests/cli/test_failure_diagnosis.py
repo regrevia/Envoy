@@ -243,18 +243,13 @@ def test_the_same_wording_on_an_ordinary_site_is_not_a_marketplace_block(monkeyp
     )
 
 
-def test_a_marketplace_item_that_really_loaded_is_not_a_block(monkeypatch):
+def test_a_marketplace_item_that_really_loaded_is_not_a_block():
     """The wording check must never fire on a page that carries the listing."""
 
-    html = (
-        "<html><head><title>闲鱼 - 商品详情</title></head><body>"
-        + "<p>" + ("Ninebot 平衡车 九成新，同城自提，价格可小刀。" * 8) + "</p>"
-        + "</body></html>"
-    )
     assert not reader._challenge_suggests_marketplace_block(
         "https://www.goofish.com/item?id=123456789",
         "闲鱼 - 商品详情",
-        "Ninebot 平衡车 九成新，同城自提，价格可小刀。",
+        "Ninebot 平衡车 九成新，同城自提，价格可小刀。" * 8,
     )
 
 

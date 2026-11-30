@@ -775,13 +775,22 @@ def test_machine_error_envelope_is_not_returned_as_page_material():
 def test_json_error_page_is_reported_as_blocked_not_as_content(monkeypatch):
     source_url = "https://www.zhihu.com/question/19550225"
     payload = '{"error":{"message":"您当前请求存在异常，暂时限制本次访问。"}}'
+    html = f"<html><body><pre>{payload}</pre></body></html>"
     monkeypatch.setattr(reader, "_is_public_http_url", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
         reader,
         "_fetch_html",
-        lambda *_args, **_kwargs: (source_url, f"<html><body><pre>{payload}</pre></body></html>"),
+        lambda *_args, **_kwargs: (source_url, html),
     )
 
+    monkeypatch.setattr(
+        reader,
+        "_read_with_isolated_browser",
+        lambda *_args, **_kwargs: (
+            browser.BrowserPage(url=source_url, title="", text=payload, html=html),
+            None,
+        ),
+    )
     response = reader.read_public_page(ReadRequest.model_validate({
         "request_id": "json-error-envelope",
         "source": {"url": source_url},

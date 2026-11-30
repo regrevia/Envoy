@@ -1521,7 +1521,7 @@
         "extraction": "partial",
         "unresolved": [
           "Local ASR stopped at 02:00.000; 3480s of the 3600s window remains untranscribed, continue with scope.start_seconds=120.0",
-          "The host did not declare local image input and frame inspection capability"
+          "Visual frames were requested but the host did not declare video_input=frames and image_input=local_file; send host_capabilities {video_input: frames, image_input: local_file} to receive frames"
         ],
         "details": {
           "media_selection": "single_player",
@@ -1567,7 +1567,16 @@
           "raw_media_reused": false,
           "raw_media_path": "<capture-data-root>/video-browser/source-2a0f3d8d1f111ce1f9a3-.mp4",
           "raw_media_ttl_seconds": 1800,
-          "raw_media_expires_at": "<capture-clock>"
+          "raw_media_expires_at": "<capture-clock>",
+          "visual_requirement": {
+            "host_capabilities": {
+              "video_input": "frames",
+              "image_input": "local_file"
+            },
+            "retention": {
+              "raw_media": "persistent"
+            }
+          }
         }
       }
     },

@@ -142,13 +142,14 @@ def test_auth_payload_status_says_which_call_comes_next(monkeypatch):
     waiting = mcp._auth_payload({"action": "status", "action_id": "auth-abc"})
     assert waiting["result"] == "waiting"
 
-def test_auth_reply_shows_the_picture_and_the_phase_instead_of_an_empty_read():
+def test_auth_reply_shows_the_picture_and_the_phase_instead_of_an_empty_read(tmp_path):
     """A sign-in step has no blocks, so the read renderer prints "0 blocks".
 
     That line named nothing the caller could act on: no action id, no phase, and
     no picture, which is the one thing a text-only host needs to show the QR.
     """
 
+    image_path = tmp_path / "sign-in.png"
     payload = {
         "tool": "envoy_auth",
         "action": "open",
@@ -157,14 +158,14 @@ def test_auth_reply_shows_the_picture_and_the_phase_instead_of_an_empty_read():
         "phase": "waiting_for_scan",
         "action_id": "auth-abc",
         "source_url": "https://item.taobao.com/item.htm?id=1",
-        "screen_path": "/tmp/sign-in.png",
+        "screen_path": str(image_path),
         "instruction": "scan it",
     }
     text = mcp._tool_content_text(payload, modern=True)
     assert "0 blocks" not in text
     assert "auth-abc" in text
     assert "waiting_for_scan" in text
-    assert "![扫码登录或验证](</tmp/sign-in.png>)" in text
+    assert f"![扫码登录或验证](<{image_path}>)" in text
     assert "scan it" in text
 
 
@@ -611,13 +612,19 @@ def test_a_blank_number_queues_nothing_at_all(monkeypatch, tmp_path):
     assert auth_session.read_input(action_id) == {}
 
 
-def test_the_worker_runs_the_same_code_the_caller_imported(monkeypatch):
+def test_the_worker_runs_the_same_code_the_caller_imported(monkeypatch, tmp_path):
     # A worker launched on an installed older package writes session state
     # without the fields this process reads, and the gate phase disappears.
-    env = auth_session._worker_env()
-    roots = env["PYTHONPATH"].split(os.pathsep)
-    assert any(root.endswith("packages/envoy-cli/src") for root in roots)
-    assert any(root.endswith("packages/envoy-core/src") for root in roots)
+    cli_path = tmp_path / "cli" / "envoy_cli" / "__init__.py"
+    core_path = tmp_path / "core" / "envoy_core" / "__init__.py"
+    older = tmp_path / "older-install"
+    monkeypatch.setattr(sys.modules["envoy_cli"], "__file__", str(cli_path))
+    monkeypatch.setattr(sys.modules["envoy_core"], "__file__", str(core_path))
+    monkeypatch.setenv("PYTHONPATH", str(older))
+
+    roots = [Path(root) for root in auth_session._worker_env()["PYTHONPATH"].split(os.pathsep)]
+    assert roots == [cli_path.parent.parent, core_path.parent.parent, older]
+
 
 
 def test_a_page_that_carries_both_halves_reports_the_half_still_open(

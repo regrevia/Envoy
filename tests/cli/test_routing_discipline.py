@@ -160,7 +160,8 @@ def test_envoy_read_description_leads_with_routing_and_keeps_needs_host():
     # The handoff semantics this paragraph sits in front of must stay intact.
     for kept in (
         "An envoy_read needs_host response is a handoff, not a terminal state.",
-        "Request frames with scope.include_visual=true",
+        "Other sources only get local video frames when the request "
+        "sets scope.include_visual=true and the host declares ",
         "retention {raw_media:'persistent'}",
     ):
         assert kept in description, kept
