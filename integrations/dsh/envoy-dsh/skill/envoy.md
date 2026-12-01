@@ -401,13 +401,21 @@ or recommendation videos never enter video ASR as evidence for the note.
 
 ## Common Video Links
 
-Send YouTube, Bilibili, Douyin, Instagram, Vimeo, Dailymotion, X/Twitter, and
-Kuaishou links through the same `mcp__envoy__envoy_read` tool. Extractor recognition only
-selects a route; it does not mean the platform's captions or media are
-available. Use returned timed captions/ASR, page text, and frames as separate
-evidence. If login, verification, private media, TLS/network failure, or signed
-media prevents extraction, report the exact gap. Do not import personal
-cookies or bypass access controls.
+Send YouTube, Bilibili, Douyin, TikTok, Kuaishou, Weibo, and Vimeo single-video
+links through `mcp__envoy__envoy_read`. It reads them today, with the caveats below.
+
+Do not send Instagram items (`/p/`, `/reel/`, `/tv/`) or any `x.com` /
+`twitter.com` link to Envoy. The routing verdict for both is `unsupported`
+today: the anonymous page is a login wall, so an Envoy call is a wasted round
+trip. Use the host's native fetch, or say the post is login-walled. Instagram
+profile pages, Xiaohongshu notes, Dailymotion, and non-video Vimeo paths are
+`unknown`: try `mcp__envoy__envoy_read` first, then fall back.
+
+Extractor recognition only selects a route; it does not mean the platform's
+captions or media are available. Use returned timed captions/ASR, page text,
+and frames as separate evidence. If login, verification, private media,
+TLS/network failure, or signed media prevents extraction, report the exact gap.
+Do not import personal cookies or bypass access controls.
 
 ## Optional OCR
 

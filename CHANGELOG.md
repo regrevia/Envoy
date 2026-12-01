@@ -2,6 +2,74 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.65 - 2026-12-02
+
+### 中文
+
+- 读取失败时先说清楚「卡在哪一页」：`BrowserReadError` 现在带上观测到的
+  `final_url`、`final_page_kind`、`failure_kind`，经 `_browser_failure_details`
+  并进 `ReadError.details`。到登录页就报「需要登录并转交登录」，不再报
+  「检查你的网络」；只有真的传输失败（`net::ERR_*`、`Page.goto` 超时、
+  browser context 被关）才建议查网络。
+- 落地页分类只读 URL，不读正文：小红书分享短链会落到
+  `https://www.xiaohongshu.com/login`，页面正文里同时写着「安全限制」，读正文会把
+  一次登录跳转判成风控。`_looks_like_login_route` 只看 host 前缀和路径。
+- 显式声明的 `failure_kind` 优先：`_browser_failure_details` 用 `setdefault`，
+  已经写了 `source_blocked` 的调用点只补上观测到但没声明的字段，不会被覆盖。
+  `SOURCE_BLOCKED` / `NETWORK_ERROR` / `BUDGET_EXHAUSTED` 仍在
+  `_SESSION_CANNOT_FIX` 里，不会多给一步清不掉的登录动作。
+- 隔离浏览器「跑完了但没有可读内容」不再静默落成空文档：补一条
+  `browser_error`，走正常的失败信封。平台空壳页那条分支保持原样，`example.com`
+  这类普通空页依旧不冒出一个登录转交。
+- 公开支持表 `docs/link-support-matrix.md` 改写成本机实测的 verdict：补完整英文
+  小节，抖音/TikTok 按「平台支持≠这台机器能连通」写，YouTube 带上 bot wall 与有界
+  范围两条已知限制；Instagram 单条（`/p/`、`/reel/`、`/tv/`）与整个 `x.com` /
+  `twitter.com` 标 `unsupported`，Instagram 个人主页、小红书、Dailymotion、Vimeo
+  非单条路径标 `unknown`，不再把 Dailymotion 写成 supported。
+- `tests/test_link_support_docs.py` 把三处口径钉在 `read_support_verdict` 上：支持表
+  的每一行、Skill 的「送 / 不送」名单、prompt hook 的分组注入。任一处漂移就红。
+- `integrations/skills/envoy/INSTALL.md` 里指向不存在的 `COMPATIBILITY.md` 的那句话
+  改成指向 `docs/link-support-matrix.md`。
+- Skill 的 `## Common Video Links` 段不再让 Instagram 单条和 X/Twitter 走
+  `envoy_read`：与 hook 的 `unsupported` 分组对齐，改成用宿主原生抓取或明说被登录墙
+  挡住。
+
+### English
+
+- A failed read now says which page it stopped on. `BrowserReadError` carries the
+  observed `final_url`, `final_page_kind` and `failure_kind`, and
+  `_browser_failure_details` merges them into `ReadError.details`. Landing on a sign-in
+  page reports "needs login" and hands the sign-in over instead of "check your network";
+  network diagnostics are only suggested when the transport really failed
+  (`net::ERR_*`, a `Page.goto` timeout, a closed browser context).
+- The landing-page category reads the URL only, never the body. A Xiaohongshu share short
+  link lands on `https://www.xiaohongshu.com/login`, whose body also contains risk-control
+  wording, so reading the body turned one sign-in redirect into a block.
+  `_looks_like_login_route` looks at the host prefix and the path.
+- A declared `failure_kind` wins: `_browser_failure_details` uses `setdefault`, so a call
+  site that already declared `source_blocked` only gains the observed-but-undeclared
+  fields and is never overwritten. `SOURCE_BLOCKED`, `NETWORK_ERROR` and
+  `BUDGET_EXHAUSTED` stay in `_SESSION_CANNOT_FIX`, so no unfixable sign-in step is
+  offered.
+- The isolated browser finishing without readable content no longer falls through to an
+  empty document: it records a `browser_error` and takes the normal failure envelope. The
+  platform empty-shell branch is unchanged, so a plain empty page such as `example.com`
+  still does not invent a sign-in handoff.
+- `docs/link-support-matrix.md` now states the measured verdicts: a complete English
+  section, Douyin/TikTok phrased as platform support rather than "this machine reaches the
+  network", YouTube with its bot-wall and bounded-range caveats, Instagram items
+  (`/p/`, `/reel/`, `/tv/`) and all of `x.com` / `twitter.com` as `unsupported`,
+  Instagram profiles, Xiaohongshu, Dailymotion and non-video Vimeo paths as `unknown`.
+  Dailymotion is no longer claimed as supported.
+- `tests/test_link_support_docs.py` pins all three surfaces to `read_support_verdict`:
+  every row of the support page, the Skill's send/do-not-send list, and the prompt hook's
+  groups. A drift in any of them fails the build.
+- The pointer to the non-existent `COMPATIBILITY.md` in
+  `integrations/skills/envoy/INSTALL.md` now points at `docs/link-support-matrix.md`.
+- The Skill's `## Common Video Links` section no longer sends Instagram items or
+  X/Twitter links through `envoy_read`; it matches the hook's `unsupported` group and says
+  to use the host's native fetch or state that the post is login-walled.
+
 ## 0.1.64 - 2026-11-30
 
 ### 中文

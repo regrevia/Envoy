@@ -1,7 +1,7 @@
 # Envoy 安装 / Install
 
 Envoy 由三部分组成：Skill 指令、本地 CLI runtime、宿主 MCP 连接。当前开发版
-`0.1.64`，发行说明以 `CHANGELOG.md` 为准。
+`0.1.65`，发行说明以 `CHANGELOG.md` 为准。
 
 装哪个宿主都只需要一条命令：脚本先确认 `PATH` 上有够新的 `envoy`（已装且够新
 就复用），再装该宿主的插件。**不需要先手动装 CLI**，也不需要先跑
@@ -64,7 +64,7 @@ $env:ENVOY_DRY_RUN = "1"; powershell -ExecutionPolicy Bypass -File install.ps1 d
 `%USERPROFILE%\.envoy\runtime-path`，在 `%USERPROFILE%\.envoy\bin` 放一个 `envoy.cmd` 转发到
 那份 runtime（不改系统级 PATH），再装宿主插件、准备一次浏览器。只装 MCP 条目的
 宿主（Claude Desktop / Cursor / Windsurf）会写用户级配置，改动前自动备份。
-Windows 侧已在托管干净机 `windows-2022` 上跑过一次完整档 `install.ps1` 全新安装（GitHub Actions run 40825123260，版本 0.1.33）：PowerShell 5.1 与 PowerShell 7 两种都装完，`envoy doctor` 通过。这次只证明安装与自检，没有跑真实读取，读取结果仍以 `COMPATIBILITY.md` 的平台矩阵为准。
+Windows 侧已在托管干净机 `windows-2022` 上跑过一次完整档 `install.ps1` 全新安装（GitHub Actions run 40825123260，版本 0.1.33）：PowerShell 5.1 与 PowerShell 7 两种都装完，`envoy doctor` 通过。这次只证明安装与自检，没有跑真实读取，读取结果仍以公开支持表 `docs/link-support-matrix.md` 为准。
 
 装完随时可跑 `envoy doctor` 自查：第一行 `runtime` 显示当前跑的是不是安装时
 固定下来的那份 `envoy`；显示 `shadowed` 说明 PATH 里另有旧 `envoy`，按提示重跑
@@ -79,7 +79,7 @@ Windows 侧已在托管干净机 `windows-2022` 上跑过一次完整档 `instal
 ```bash
 dsh plugin --profile web add envoy-dsh
 # 或装发行包，不经过 npm
-dsh plugin --profile web add https://github.com/regrevia/Envoy/releases/download/v0.1.64/envoy-dsh-0.1.64.tgz
+dsh plugin --profile web add https://github.com/regrevia/Envoy/releases/download/v0.1.65/envoy-dsh-0.1.65.tgz
 ```
 
 桌面版把 CLI 装在应用包内，用脚本时它会自己找到。
@@ -115,9 +115,9 @@ curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/in
 `~/.envoy/skill/envoy`（`ENVOY_SKILL_DIR` 可改目标）。要手工来一遍：
 
 ```bash
-gh release download v0.1.64 --repo regrevia/Envoy --dir envoy-v0.1.64
-cd envoy-v0.1.64
-uv tool install --python 3.11 ./envoy_cli-0.1.64-py3-none-any.whl
+gh release download v0.1.65 --repo regrevia/Envoy --dir envoy-v0.1.65
+cd envoy-v0.1.65
+uv tool install --python 3.11 ./envoy_cli-0.1.65-py3-none-any.whl
 ```
 
 也可以在 [GitHub Release](https://github.com/regrevia/Envoy/releases/tag/v0.1.60)
