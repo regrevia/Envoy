@@ -401,7 +401,41 @@ class BrowserRuntimeUnavailable(RuntimeError):
 
 
 class BrowserReadError(RuntimeError):
-    pass
+    """A read that produced no page, carrying what the last page actually showed.
+
+    A message alone made two different refusals indistinguishable to the caller:
+    the site's edge refusing this network exit, and the site redirecting a
+    signed-out visit to its own sign-in page. The second one has a final URL and
+    a page category, and saying "change your network" for it sends the reader
+    after the wrong fix. These fields are set only when a page was observed;
+    a transport failure leaves them empty rather than guessing.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        final_url: str | None = None,
+        page_kind: str | None = None,
+        failure_kind: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.final_url = final_url
+        self.page_kind = page_kind
+        self.failure_kind = failure_kind
+
+    @property
+    def diagnostics(self) -> dict:
+        """The evidence fields that were actually observed, ready for details."""
+
+        observed = {}
+        if self.failure_kind:
+            observed["failure_kind"] = self.failure_kind
+        if self.final_url:
+            observed["final_url"] = self.final_url
+        if self.page_kind:
+            observed["final_page_kind"] = self.page_kind
+        return observed
 
 
 class BrowserChallengeRequired(BrowserReadError):
@@ -910,6 +944,59 @@ def _egress_blocked(title: str, text: str) -> bool:
     return any(marker in haystack for marker in _EGRESS_CONTROL_MARKERS)
 
 
+# A URL that names the sign-in route itself. Xiaohongshu's share short link
+# lands on `https://www.xiaohongshu.com/login` after two redirects, and that
+# path is the whole evidence: the page it serves there also happens to contain
+# `安全限制` wording, so content markers alone cannot tell the two apart.
+_LOGIN_PATH_RE = re.compile(
+    r"^/(?:login|signin|sign_in|sign-in|log-in|log_in|passport|auth)(?:/|$)"
+    r"|^/(?:user/)?(?:login|signin)/",
+    re.IGNORECASE,
+)
+_LOGIN_HOST_PREFIXES = ("login.", "signin.", "sign-in.", "passport.", "auth.")
+
+
+def _looks_like_login_route(url: str) -> bool:
+    """True when the page Envoy landed on is the site's own sign-in route.
+
+    Only the URL answers this. The path is checked, and so is a subdomain such
+    as `login.example.com`, because both are what a redirect-to-login leaves
+    behind; the body is deliberately not consulted here.
+    """
+
+    parsed = urlparse(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    if host.startswith(_LOGIN_HOST_PREFIXES):
+        return True
+    return bool(_LOGIN_PATH_RE.match(parsed.path or "/"))
+
+
+def _page_category(url: str) -> str:
+    """A short label for where a read actually landed.
+
+    Reported next to a failure so a caller can see the landing page without the
+    URL's query string: the platform bucket Envoy already classifies links
+    into, or the sign-in route when the site redirected there.
+    """
+
+    if _looks_like_login_route(url):
+        return "login_page"
+    try:
+        from .platforms import classify_public_url
+
+        return classify_public_url(url)
+    except Exception:
+        return "unknown"
+
+
+def _redacted(value: str) -> str:
+    """A URL safe to publish in an error: no query tokens, no fragment."""
+
+    from .reader import _redact_url
+
+    return _redact_url(str(value or ""))
+
+
 def _guard_route(route, dns_cache: dict[str, str]) -> None:
     from .reader import _is_public_http_url
 
@@ -1405,8 +1492,12 @@ def read_page(
             return context
 
         challenge_proxy: str | None = None
+        challenge_url: str | None = None
+        challenge_kind: str | None = None
         last_error: Exception | None = None
         egress_title: str | None = None
+        egress_url: str | None = None
+        egress_kind: str | None = None
         if only_proxy:
             selected = explicit_proxy() or detected_proxy()
             if not selected:
@@ -1435,12 +1526,22 @@ def read_page(
                 # challenge and escalate to a window the user never asked for.
                 _dismiss_overlays(page)
                 _close_extra_pages(context, page)
+                landed_url = str(page.url or source_url)
                 title, text, challenge = _page_state(page)
+                if not challenge and _looks_like_login_route(landed_url):
+                    # The site redirected a signed-out visit to its own sign-in
+                    # route. Its body may also carry risk-control wording, so
+                    # content alone cannot classify it; the URL can, and a
+                    # different egress will not lift this.
+                    challenge = True
                 if not challenge:
                     if _egress_blocked(title, text):
                         # Risk control is per egress, so the next entry in
                         # `proxy_plan()` is a different network and may pass.
-                        egress_title = title or text[:60]
+                        if egress_title is None:
+                            egress_title = title or text[:60]
+                            egress_url = landed_url
+                            egress_kind = _page_category(landed_url)
                         continue
                     return _capture(
                         page,
@@ -1451,34 +1552,57 @@ def read_page(
                         click_labels=click_labels,
                     )
                 challenge_proxy = proxy_server
+                challenge_url = landed_url
+                challenge_kind = _page_category(landed_url)
                 break
             except (BrowserReadError, TimeoutError) as exc:
                 last_error = exc
             finally:
                 context.close()
         else:
-            if last_error is not None:
-                raise last_error
             if egress_title is not None:
-                # Every egress Envoy has was refused by the site's network risk
-                # control (Xiaohongshu's `安全限制` + error 300012). That is an
-                # egress problem, so it must not become `challenge_required` and
-                # ask the user for a sign-in the page never requested.
+                # Every egress Envoy has was refused. Which refusal it was is
+                # decided by the page's own address: a sign-in route is the
+                # site's redirect, not its network risk control, and telling
+                # the reader to change networks for it sends them the wrong way.
+                login_landing = bool(egress_url) and _looks_like_login_route(egress_url)
+                safe_url = _redacted(egress_url) if egress_url else None
+                kind = "login_page" if login_landing else egress_kind
+                if login_landing:
+                    raise BrowserChallengeRequired(
+                        "The site redirected this link to its own sign-in page "
+                        f"({safe_url}), so there was no content to read",
+                        final_url=safe_url,
+                        page_kind=kind,
+                        failure_kind="login_required",
+                    )
+                # Risk control is an egress problem, so it must not become
+                # `challenge_required` and ask for a sign-in the page never
+                # requested.
                 raise BrowserReadError(
                     "The site refused every route Envoy tried with its network "
-                    f"risk control ({egress_title}); retry from another network"
+                    f"risk control ({egress_title}); retry from another network",
+                    final_url=safe_url,
+                    page_kind=kind,
+                    failure_kind="source_blocked",
                 )
+            if last_error is not None:
+                raise last_error
             raise BrowserReadError("The page could not be opened")
 
         if time.monotonic() >= deadline:
             raise BrowserReadError("Browser access challenge exceeded the work-time budget")
 
         if not _visible_browser_allowed(allow_visible):
+            safe_url = _redacted(challenge_url) if challenge_url else None
             raise BrowserChallengeRequired(
                 "The page blocks isolated headless reading with login or "
                 "security verification; Envoy does not open a window from a "
                 "non-interactive session. Run the read yourself in a terminal "
-                "with visible browser mode enabled, or import cookies."
+                "with visible browser mode enabled, or import cookies.",
+                final_url=safe_url,
+                page_kind=challenge_kind,
+                failure_kind="login_required",
             )
 
         context = launch(headless=False, proxy_server=challenge_proxy)
@@ -1520,9 +1644,13 @@ def read_page(
                         wheel=wheel,
                         click_labels=click_labels,
                     )
+            safe_url = _redacted(challenge_url) if challenge_url else None
             raise BrowserChallengeRequired(
                 "The visible page still requires login or security verification; "
-                "complete it in Envoy's browser and retry the link"
+                "complete it in Envoy's browser and retry the link",
+                final_url=safe_url,
+                page_kind=challenge_kind,
+                failure_kind="login_required",
             )
         finally:
             context.close()

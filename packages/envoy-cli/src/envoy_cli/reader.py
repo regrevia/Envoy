@@ -1834,6 +1834,26 @@ def _browser_read_failure_code(error) -> ErrorCode:
     return ErrorCode.AUTH_REQUIRED
 
 
+def _browser_failure_details(error, details: dict | None = None) -> dict:
+    """Add what the browser actually saw to a refusal's details.
+
+    The error code says how the read failed, not which page it landed on: a site
+    that redirects a signed-out visit to its own sign-in route and a site whose
+    edge refuses this network exit both arrive as "no page". The browser records
+    the landing page and the redacted final URL when it observed one, so they
+    travel with the refusal and the host can pick the right next step. A
+    transport failure observed no page and therefore adds nothing.
+    """
+
+    payload = dict(details or {})
+    observed = getattr(error, "diagnostics", None)
+    if isinstance(observed, dict):
+        for key, value in observed.items():
+            if value:
+                payload.setdefault(key, value)
+    return payload
+
+
 def _blocked_challenge_code(error) -> ErrorCode:
     """Code for a page that already presented a verification wall.
 
@@ -11379,12 +11399,15 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                             f"{browser_error or 'Envoy could not read the page in its isolated browser.'}"
                         ),
                         action_required=True,
-                        details={
-                            "needs_user_action": _login_user_action(
-                                source_url,
-                                kind="cookies_required",
-                            )
-                        },
+                        details=_browser_failure_details(
+                            browser_error,
+                            {
+                                "needs_user_action": _login_user_action(
+                                    source_url,
+                                    kind="cookies_required",
+                                )
+                            },
+                        ),
                     )
             if browser_snapshot is None:
                 try:
@@ -11593,6 +11616,19 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 )
                 browser_attempted = True
                 if browser_page is None:
+                    observed = _browser_failure_details(browser_error)
+                    if observed.get("failure_kind") == diagnosis.LOGIN_REQUIRED:
+                        # The link redirected to the site's own sign-in route,
+                        # which is what "unreadable" meant here; the static
+                        # fetch's network error was only the symptom. Reporting
+                        # the symptom sends the host after the wrong fix.
+                        return _blocked(
+                            request,
+                            ErrorCode.CHALLENGE_REQUIRED,
+                            f"{exc}. {browser_error}",
+                            action_required=True,
+                            details=observed,
+                        )
                     if use_browser_fallback:
                         raise exc
                     return _blocked(
@@ -11600,6 +11636,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                         _browser_read_failure_code(browser_error),
                         f"{exc}. {browser_error or 'The isolated browser could not read the page.'}",
                         action_required=True,
+                        details=observed,
                     )
                 browser_used = True
                 final_url, html = browser_page.url, browser_page.html
@@ -11754,7 +11791,9 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 "requested listing, so nothing on it describes an item. "
                 f"{browser_error or 'Reading it again later usually works.'}",
                 action_required=False,
-                details={"failure_kind": diagnosis.SOURCE_BLOCKED},
+                details=_browser_failure_details(
+                    browser_error, {"failure_kind": diagnosis.SOURCE_BLOCKED}
+                ),
                 page=browser_snapshot,
             )
         if _looks_like_access_challenge(title, text) or _looks_like_machine_error_payload(text):
@@ -11770,7 +11809,9 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                     "it was rate limited or flagged as automated traffic. "
                     f"{browser_error or 'Retrying later or from a different network exit usually works.'}",
                     action_required=True,
-                    details={"failure_kind": diagnosis.SOURCE_BLOCKED},
+                    details=_browser_failure_details(
+                        browser_error, {"failure_kind": diagnosis.SOURCE_BLOCKED}
+                    ),
                     page=browser_snapshot,
                 )
             return _blocked(
@@ -11779,7 +11820,9 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 "The page still requires login or security verification. "
                 f"{browser_error or 'Complete the action in Envoy’s isolated browser and retry.'}",
                 action_required=True,
-                details={"failure_kind": diagnosis.LOGIN_REQUIRED},
+                details=_browser_failure_details(
+                    browser_error, {"failure_kind": diagnosis.LOGIN_REQUIRED}
+                ),
                 page=browser_snapshot,
             )
         if not request.scope.include_visual and len(text.strip()) < _FEED_ALTERNATE_PAGE_CHARS:
@@ -11818,6 +11861,11 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 )
             if isinstance(browser_error, Exception):
                 failure_code = _browser_read_failure_code(browser_error)
+                observed = _browser_failure_details(browser_error)
+                if observed.get("failure_kind") == diagnosis.LOGIN_REQUIRED:
+                    # The browser saw the site's sign-in page; the transport
+                    # error code alone would send the host to fix the network.
+                    failure_code = ErrorCode.CHALLENGE_REQUIRED
                 return _blocked(
                     request,
                     failure_code,
@@ -11826,6 +11874,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                         ErrorCode.CHALLENGE_REQUIRED,
                         ErrorCode.AUTH_REQUIRED,
                     },
+                    details=observed,
                 )
             if len(text) < 20 and not parser.images and not parser.video_urls:
                 if browser_attempted and browser_error is None:
