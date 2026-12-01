@@ -9,7 +9,7 @@ so a share URL keeps the verdict of its share family.
 
 | Host / link | Verdict | What the host agent should do |
 | --- | --- | --- |
-| `youtube.com/watch`, `youtu.be/<id>` | `supported` | Call `envoy_read`. Expect a bot wall or a bounded range on some videos; report that gap instead of a network error. |
+| `youtube.com/watch`, `youtu.be/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
 | `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Platform support is claimed, not a promise that this machine reaches the network. |
 | `instagram.com/p/`, `/reel/`, `/tv/` | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
 | `x.com`, `twitter.com` (any path today) | `unsupported` | Do not call Envoy today. Use the host's native fetch, or state that it is login-walled. |

@@ -136,3 +136,41 @@ def is_fake_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         address.version == network.version and address in network
         for network in fake_ip_networks()
     )
+
+
+#: Placeholder IPv6 answers. A hijacking resolver (captive portal, ISP
+#: interceptor, or a tunnel that only carries IPv4) answers an AAAA query for a
+#: name with no reachable v6 host with an address from one of these ranges. The
+#: Teredo space lives under a release that no longer hands it out, and the
+#: documentation prefix is never routed, so an answer here says nothing about
+#: where the name really goes.
+PLACEHOLDER_V6_RANGES = "2001::/32,2001:db8::/32"
+
+
+def placeholder_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """The IPv6 ranges a hijacking resolver answers with, in configured order."""
+    networks = []
+    for item in PLACEHOLDER_V6_RANGES.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def is_unroutable_placeholder(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """Whether a resolved address is a resolver's stand-in for "no v6 answer".
+
+    A name can answer with a real IPv4 address *and* with one of these. The
+    placeholder is not the destination and must not decide the name's verdict on
+    its own, while a private address alongside it still does.
+    """
+    return any(
+        address.version == network.version and address in network
+        for network in placeholder_networks()
+    )

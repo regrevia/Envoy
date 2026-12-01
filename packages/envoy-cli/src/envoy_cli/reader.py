@@ -40,6 +40,7 @@ from .netpolicy import (
     detected_proxy,
     explicit_proxy,
     is_fake_ip,
+    is_unroutable_placeholder,
     proxy_plan,
 )
 from .platforms import (
@@ -893,10 +894,22 @@ def _all_global(addresses: set, *, from_name: bool = False) -> bool:
         return True
     if not from_name:
         return False
-    # Only a name can be answered by a fake-IP proxy. Every address has to be in
-    # the placeholder pool: a name that resolves to the pool *and* to a private
-    # address is still the machine's own network, not a proxy answer.
-    return all(is_fake_ip(address) for address in addresses)
+    # A hijacking resolver answers a name's AAAA query with a placeholder from
+    # its own range (see netpolicy.PLACEHOLDER_V6_RANGES), so a perfectly public
+    # name arrives as one real IPv4 address plus one unroutable IPv6 stand-in.
+    # The stand-in names no destination and must not condemn the name; a private
+    # address arriving beside it still does.
+    reachable = {
+        address for address in addresses if not is_unroutable_placeholder(address)
+    }
+    if not reachable:
+        return False
+    if all(address.is_global for address in reachable):
+        return True
+    # Only a name can be answered by a fake-IP proxy. Every remaining address has
+    # to be in the placeholder pool: a name that resolves to the pool *and* to a
+    # private address is still the machine's own network, not a proxy answer.
+    return all(is_fake_ip(address) for address in reachable)
 
 
 _GOOGLE_DOC_FORMATS = {"document": "docx", "spreadsheets": "xlsx", "presentation": "pptx"}

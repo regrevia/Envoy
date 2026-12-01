@@ -147,3 +147,34 @@ def test_a_refusal_explains_the_fake_ip_pool_without_a_second_lookup(lookups):
     assert reader.DEFAULT_FAKE_IP_RANGES in message
     literal = reader._read_public_page_once(_request("https://10.0.0.8/a"))
     assert reader.FAKE_IP_ENV_VAR not in literal.errors[0].message
+
+
+def test_a_public_name_with_a_hijacked_v6_answer_stays_fetchable(lookups):
+    _calls, state = lookups
+    # A resolver that intercepts AAAA queries answers a public name from
+    # 2001::/32. The stand-in carries no routing information, and the name's real
+    # IPv4 answer is still public, so the read must go ahead.
+    state["addresses"] = ["93.184.216.34", "2001::1"]
+    assert reader._public_url_rejection("https://example.com/a", {}) is None
+    assert reader._is_public_http_url("https://example.com/a", {}) is True
+
+
+def test_a_placeholder_answer_does_not_excuse_a_private_one(lookups):
+    _calls, state = lookups
+    # Dropping the placeholder must not turn the guard permissive: the private
+    # address beside it is still the machine's own network.
+    state["addresses"] = ["10.0.0.8", "2001::1"]
+    assert reader._public_url_rejection("https://internal.example/a", {}) == reader.POLICY_REJECTION
+
+
+def test_a_name_answering_only_with_a_placeholder_is_refused(lookups):
+    _calls, state = lookups
+    # Nothing reachable arrived, so there is no destination to fetch.
+    state["addresses"] = ["2001::1"]
+    assert reader._public_url_rejection("https://example.com/a", {}) == reader.POLICY_REJECTION
+
+
+def test_a_placeholder_can_sit_beside_a_fake_ip_pool_answer(lookups):
+    _calls, state = lookups
+    state["addresses"] = ["198.18.4.7", "2001::1"]
+    assert reader._public_url_rejection("https://example.com/a", {}) is None

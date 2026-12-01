@@ -1213,3 +1213,35 @@ class _FakePageYDL:
             "duration": 30,
             "requested_downloads": [{"filepath": str(path)}],
         }
+
+
+def test_public_network_guard_drops_a_hijacked_v6_placeholder(monkeypatch):
+    import socket
+    from envoy_cli import media
+
+    def resolver(host, port, *_args, **_kwargs):
+        assert host == "public.example"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001::1", port, 0, 0)),
+        ]
+
+    monkeypatch.setattr(media.socket, "getaddrinfo", resolver)
+    with media.public_network_guard():
+        answers = socket.getaddrinfo("public.example", 443)
+    # The placeholder is dropped, and a real answer is handed to the caller so
+    # the connection still has somewhere to go.
+    assert [answer[4][0] for answer in answers] == ["93.184.216.34"]
+
+
+def test_public_network_guard_still_refuses_when_only_a_placeholder_answers(monkeypatch):
+    import socket
+    from envoy_cli import media
+
+    def resolver(_host, port, *_args, **_kwargs):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001::1", port, 0, 0))]
+
+    monkeypatch.setattr(media.socket, "getaddrinfo", resolver)
+    with pytest.raises(media.MediaUnsafeAddress):
+        with media.public_network_guard():
+            socket.getaddrinfo("public.example", 443)

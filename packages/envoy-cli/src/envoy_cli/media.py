@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlsplit, urlunsplit
 
-from .netpolicy import is_fake_ip, proxy_plan
+from .netpolicy import is_fake_ip, is_unroutable_placeholder, proxy_plan
 
 
 class MediaProcessingError(RuntimeError):
@@ -474,6 +474,7 @@ def public_network_guard():
             normalized_host = _normalize_host(str(host))
             if normalized_host in _YTDLP_PROXY_HOSTS:
                 return results
+            reachable = []
             for result in results:
                 try:
                     address = ipaddress.ip_address(str(result[4][0]).split("%", 1)[0])
@@ -481,11 +482,22 @@ def public_network_guard():
                     raise MediaUnsafeAddress(
                         "Media extraction attempted a non-public network target"
                     ) from None
+                # A hijacking resolver answers an AAAA query with a placeholder
+                # from an unroutable range (see netpolicy.PLACEHOLDER_V6_RANGES).
+                # It names no destination and cannot carry a connection, so drop
+                # it instead of letting the stand-in condemn the name.
+                if is_unroutable_placeholder(address):
+                    continue
                 if not address.is_global and not is_fake_ip(address):
                     raise MediaUnsafeAddress(
                         "Media extraction attempted a non-public network target"
                     )
-            return results
+                reachable.append(result)
+            if not reachable:
+                raise MediaUnsafeAddress(
+                    "Media extraction attempted a non-public network target"
+                )
+            return reachable
 
         def validate_public_url(value: str) -> None:
             parsed = urlsplit(str(value))
@@ -523,6 +535,13 @@ def public_network_guard():
                         raise MediaUnsafeAddress(
                             "Media extraction attempted a non-public network target"
                         ) from None
+            if not literal:
+                # Same stand-in as above: it is not the destination, so it does
+                # not decide the name's verdict. A literal address typed by a
+                # caller gets no such allowance.
+                addresses = [
+                    address for address in addresses if not is_unroutable_placeholder(address)
+                ]
             if not addresses or any(
                 not address.is_global and (literal or not is_fake_ip(address))
                 for address in addresses

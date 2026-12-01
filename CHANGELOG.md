@@ -2,6 +2,29 @@
 
 ## 未发布 / Unreleased
 
+### 中文
+
+- 劫持型 DNS 的 AAAA 占位地址不再让公开域名整个被拒。这类解析器对没有可达 v6
+  主机的名字统一回一个不可路由地址（`2001::/32`、`2001:db8::/32`），于是
+  `youtube.com`、`tiktok.com` 会变成「一条真实 IPv4 + 一个 `2001::1`」。占位段现在
+  按「不指向任何目的地」处理：先从答案里剔除，再判剩下的地址；只剩占位、或占位旁
+  边还有私有地址，仍然按内网拒绝。改动落在 `netpolicy.PLACEHOLDER_V6_RANGES` /
+  `is_unroutable_placeholder()`，`reader._all_global()` 与 `media.public_network_guard()`
+  的解析与重定向校验同步生效；调用方手写的字面地址不享受这条豁免。
+
+### English
+
+- A hijacking resolver's AAAA placeholder no longer condemns an entire public host
+  name. Such a resolver answers a name with no reachable v6 host with one unroutable
+  address (`2001::/32`, `2001:db8::/32`), so `youtube.com` and `tiktok.com` arrive as
+  one real IPv4 answer plus a `2001::1`. The placeholder range is now read as "names no
+  destination": it is dropped before the remaining answers are judged, while an answer
+  that is only a placeholder, or a placeholder beside a private address, is still
+  refused. The change lands in `netpolicy.PLACEHOLDER_V6_RANGES` /
+  `is_unroutable_placeholder()`, and applies to both `reader._all_global()` and the
+  resolution and redirect checks in `media.public_network_guard()`; a literal address
+  written by a caller gets no such allowance.
+
 ## 0.1.65 - 2026-12-02
 
 ### 中文
