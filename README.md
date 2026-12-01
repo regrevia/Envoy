@@ -171,7 +171,7 @@ docker compose up -d --build
 <p align="center"><strong>Share a link with your AI</strong></p>
 
 <p align="center">
-  Douyin / Bilibili video / image posts, WeChat articles, Xiaohongshu notes, PDF / video — one link, every artifact you wanted out of it: a summary, Markdown, a wiki, a knowledge base.
+  A public YouTube / TED talk, a Bilibili or Douyin video, a TikTok clip, a PDF, a WeChat article, a Xiaohongshu note — one link, every artifact you wanted out of it: a summary, Markdown, a wiki, a knowledge base.
 </p>
 
 Or write nothing at all: when a video or a note is worth keeping, hand the link to the AI and let it work from the material itself as source and reference. It is read as ordered segments with keyframes and ASR transcripts locatable to `[mm:ss]`, so the AI grasps everything that matters on far fewer tokens instead of chewing through the title, the recommendation rail and the danmaku.
@@ -197,6 +197,8 @@ curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/in
 curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.sh | sh -s -- dsh
 ```
 
+Codex 0.156+ does not load plugin hooks, so the Codex line also runs `envoy hook install --host codex`; Codex then asks you once, inside Codex, to trust it with `/hooks`, and that approval is not written to disk (`envoy hook status --host codex` reports `trusted: unknown` rather than guessing). Restart the host after installing.
+
 The default is the full profile: runtime + Chromium + the Whisper `base` weights, about 1.0 GB (178 + 683 + 141 MB), so every capability works offline after install and the first read never waits on a download. Chromium accounts for 1-2 minutes of it, the weights follow; both steps are idempotent and re-running the installer fills in anything missing. On a small disk, or in CI and containers, pass `--profile minimal`: the runtime alone (about 178 MB - plain pages, PDFs, images), where the first page that needs rendering reports `envoy browser setup` (a one-time ~683 MB Chromium download) and the first transcript reports `envoy asr install --model base` (~141 MB of GGML weights when whisper.cpp is present). `--profile standard` (runtime + Chromium, about 860 MB) sits between them. [INSTALL.md](integrations/skills/envoy/INSTALL.md) has the size accounting and platform differences.
 
 Not sure which host you have: use `auto` instead — it detects an installed Claude Code / Codex / DSH and falls back to an MCP entry (`mcp` and `skill` also install on their own; `all` is the same as `auto`). Add `ENVOY_DRY_RUN=1` to see what it would do first. To install from a mirror or a local directory, point `ENVOY_RELEASES_BASE` at the download root and `ENVOY_MANIFEST_URL` at the manifest (layout: `v<version>/` with the artifacts and `SHA256SUMS`); the defaults are unchanged; to point at a fork set `ENVOY_REPO` (default `regrevia/Envoy`). On Windows PowerShell: `irm https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.ps1 | iex` (auto by default; for one host download it and run `powershell -ExecutionPolicy Bypass -File install.ps1 dsh`).
@@ -209,6 +211,14 @@ envoy browser setup     # the minimal install has no Chromium; this fetches it (
 envoy asr install --model base   # the minimal install has no Whisper weights; this fetches them (~140 MB)
 envoy browser prune     # reclaim browser downloads left behind by upgrades; --dry-run only reports
 ```
+
+Then the first read that matters — a public talk, bounded to 30 seconds, no account needed:
+
+```sh
+printf '%s' '{"protocol_version":"envoy.read/1","request_id":"first-read","source":{"url":"https://www.youtube.com/watch?v=iG9CE55wbtY"},"scope":{"start_seconds":0,"end_seconds":30}}' | envoy read --request-json -
+```
+
+`"result": "ready"` with `[mm:ss]`-stamped transcript blocks means captions worked. `"result": "partial"` still carries timed segments plus a `coverage.unresolved` list saying which part was not read; that is a working install, not a failure. A bot wall or a login page comes back as `failure_kind: source_blocked` or `login_required` instead, and `envoy auth handoff on` is the only thing that changes that. Missing ASR on a video without captions names `envoy asr install --model base`. The recorded output of that exact command is in [docs/demo](docs/demo/README.md).
 
 Upgrading means running the same line again. Uninstall, mirrors, and each host's plugin directory: [INSTALL.md](integrations/skills/envoy/INSTALL.md).
 
@@ -224,7 +234,13 @@ Upgrading means running the same line again. Uninstall, mirrors, and each host's
 
 ### How to use it
 
-Ask your AI:
+Start with a public talk, so the first read does not depend on a platform account:
+
+> Read the first 10 minutes of this TED talk: `https://www.youtube.com/watch?v=iG9CE55wbtY`
+>
+> Group sections by theme, add `[mm:ss]` after each claim, list anything not covered under "To fill", and do not guess.
+
+The same shape works on the China platforms the Chinese section links:
 
 > Turn this video into a knowledge base: `https://www.bilibili.com/video/BV...`
 >

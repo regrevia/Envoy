@@ -93,7 +93,6 @@ def test_sign_in_redirect_is_a_login_wall_not_a_network_error(monkeypatch):
     """
 
     request = _request("https://www.example.com/post/1")
-    landing = "https://www.example.com/login?redirect=%2Fpost%2F1&token=secret"
     error = browser.BrowserChallengeRequired(
         "The site redirected this link to its own sign-in page",
         final_url="https://www.example.com/login",

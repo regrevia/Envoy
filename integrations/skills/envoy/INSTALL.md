@@ -120,7 +120,7 @@ cd envoy-v0.1.65
 uv tool install --python 3.11 ./envoy_cli-0.1.65-py3-none-any.whl
 ```
 
-也可以在 [GitHub Release](https://github.com/regrevia/Envoy/releases/tag/v0.1.60)
+也可以在 [GitHub Release](https://github.com/regrevia/Envoy/releases/tag/v0.1.65)
 页面上直接下载 wheel 与 `SHA256SUMS` 手工核对。下载慢或装依赖超时，给
 `install.sh` 设 `ENVOY_PYPI_INDEX_URL` 指向可用镜像即可。
 
@@ -140,16 +140,73 @@ uv tool install --python 3.11 ./envoy_cli-0.1.65-py3-none-any.whl
 
 ## 验证首次读取 / Check the first read
 
+先读一条不需要账号的公开视频，30 秒就够——这就是首屏承诺的那条路径：
+
+```bash
+printf '%s' '{"protocol_version":"envoy.read/1","request_id":"install-check","source":{"url":"https://www.youtube.com/watch?v=iG9CE55wbtY"},"scope":{"start_seconds":0,"end_seconds":30}}' | envoy read --request-json -
+```
+
+看 `result` 字段：
+
+| `result` | 意味着 | 接下来 |
+| --- | --- | --- |
+| `ready` | 字幕拿到了，`blocks` 里有带 `[mm:ss]` 的 `transcript` 段 | 装好了，可以直接用 |
+| `partial` | 拿到了带时间戳的段，但 `coverage.unresolved` 列出没读到的那部分（例如没抽帧、只覆盖请求区间） | 能用；缺的那部分照实标「待补」 |
+| `errors[].failure_kind` 是 `source_blocked` / `login_required` | 站点要求验证或登录，不是网断了 | `envoy auth handoff on` 自己登录一次，再读同一链接 |
+| 缺 ASR（视频没字幕） | 没装转写 | `envoy asr install --model base` |
+
+静态网页也能验，但它只说明公开网页读取可用，不代表视频或 ASR 已就绪：
+
 ```bash
 printf '%s' '{"protocol_version":"envoy.read/1","request_id":"install-check","source":{"url":"https://example.org/"}}' | envoy read --request-json -
 ```
 
-只验证公开网页读取，不代表视频或 ASR 已就绪。安装脚本结束时也会打印
-`envoy doctor --json` 的 runtime 版本与协议版本，对不上就是没装成。
+那次 30 秒 TED 读取的真实输出留在 [docs/demo](../../../docs/demo/README.md)，
+GIF 里每个数字都出自它。
+
+安装脚本结束时也会打印 `envoy doctor --json` 的 runtime 版本与协议版本，对不上
+就是没装成。
+
+### English: check the first read
+
+Read a public video that needs no account, bounded to 30 seconds — the path the
+marketing pitch is about:
+
+```bash
+printf '%s' '{"protocol_version":"envoy.read/1","request_id":"install-check","source":{"url":"https://www.youtube.com/watch?v=iG9CE55wbtY"},"scope":{"start_seconds":0,"end_seconds":30}}' | envoy read --request-json -
+```
+
+Read the `result` field:
+
+| `result` | What it means | What to do |
+| --- | --- | --- |
+| `ready` | Captions came back; `blocks` carries `transcript` segments stamped `[mm:ss]` | Done — use it |
+| `partial` | Timed segments came back, and `coverage.unresolved` names what was not read (frames not inspected, only the requested range covered) | Usable; mark the gap honestly instead of writing it up as a conclusion |
+| `errors[].failure_kind` is `source_blocked` / `login_required` | The site wants verification or a sign-in; the network is fine | Run `envoy auth handoff on`, sign in once yourself, then read the same link again |
+| Missing ASR (a video with no captions) | Transcription is not installed | `envoy asr install --model base` |
+
+A static page works too and is faster, but it only proves public-page reading —
+not video, not ASR:
+
+```bash
+printf '%s' '{"protocol_version":"envoy.read/1","request_id":"install-check","source":{"url":"https://example.org/"}}' | envoy read --request-json -
+```
+
+The recorded output of that 30-second TED read is in
+[docs/demo](../../../docs/demo/README.md); every number in the demo GIF comes from it.
+The installer also prints `envoy doctor --json`'s runtime and protocol versions at
+the end — if they disagree, it did not install.
+
+Codex 0.156+ asks you to trust the hook once, inside Codex, with `/hooks`; the
+approval is not persisted to disk, so `envoy hook status --host codex` reports
+`trusted: unknown` rather than guessing.
 
 ## 三档安装 / Three profiles
 
-默认是完整档：runtime、Chromium 与 Whisper `base` 权重一次装齐，≈1.0 GB，装完
+默认是完整档：runtime、Chromium 与 Whisper `base` 权重一次装齐，≈1.0 GB（英文一句话：
+the default profile is `full` — runtime, Chromium and the Whisper `base` weights,
+about 1.0 GB downloaded once — pass `--profile minimal` for the runtime alone,
+about 178 MB），装完
 全部能力离线可用，第一次读不再等下载。CI 与容器选 `minimal`，装完只有 runtime，
 Chromium 与权重由缺失时报错里的命令取回。
 
@@ -216,7 +273,7 @@ the openai-whisper + torch stack, which is not measured here.
 curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.sh | sh -s -- dsh
 
 # 单独换 wheel
-uv tool install --force --python 3.11 ./envoy_cli-0.1.60-py3-none-any.whl
+uv tool install --force --python 3.11 ./envoy_cli-0.1.65-py3-none-any.whl
 
 # 卸载
 claude plugin uninstall envoy
