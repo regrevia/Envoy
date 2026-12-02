@@ -1,11 +1,11 @@
 fastapi==0.162.0
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.8
-alembic==1.14.0
+alembic==1.20.1
 pymysql==1.2.4
 cryptography==50.0.2
 pydantic==2.14.3
-python-multipart==0.0.32
+python-multipart==0.0.34
 redis==8.1.0
 celery==5.4.0
 httpx==0.28.1
