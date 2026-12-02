@@ -115,6 +115,9 @@ CORPUS: list[tuple[str, str, str]] = [
     ("forum", "lobsters", "https://lobste.rs/"),
     # -- social ----------------------------------------------------------
     ("social", "x-profile", "https://x.com/OpenAI"),
+    # A post that is mostly a wrapper: its text carries a t.co link, which the
+    # read should report (expanded) under coverage.modalities["links"].
+    ("social", "x-post-with-link", "https://x.com/github/status/1946985970777157770"),
     ("social", "mastodon", "https://mastodon.social/@Gargron"),
     ("social", "bluesky", "https://bsky.app/profile/bsky.app"),
     ("social", "zhihu", "https://www.zhihu.com/question/19550224"),
@@ -187,6 +190,7 @@ CORPUS: list[tuple[str, str, str]] = [
     ("platforms", "zhihu-question", "https://www.zhihu.com/question/19550224"),
     ("platforms", "xiaoyuzhou-podcast", "https://www.xiaoyuzhoufm.com/podcast/672444113f485d82405e768e"),
     ("platforms", "x-profile", "https://x.com/OpenAI"),
+    ("platforms", "x-post-with-link", "https://x.com/github/status/1946985970777157770"),
     ("platforms", "instagram-reel", "https://www.instagram.com/reel/C3x0vQ0J6gF/"),
     ("platforms", "reddit-thread", "https://www.reddit.com/r/Python/comments/1c0v7q/"),
     ("platforms", "github-readme", "https://github.com/psf/requests/blob/main/README.md"),

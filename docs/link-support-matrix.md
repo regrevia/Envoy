@@ -85,6 +85,18 @@ uv run --python 3.11 --with-editable packages/envoy-core \
 
 CI 的 `dsh-plugin` job 跑 `--check` 与 `node --test integrations/dsh/envoy-dsh/index.test.js`。JS 测试用显式文件而非 `node --test <目录>`：Node ≥22 的目录形式不会发现 `*.test.js`。
 
+## 图文帖里的外链（follow-up sources）
+
+一条图文帖经常只是包装：正文、几张图，真正的内容在一个 GitHub 仓库或文档页上。读取这种帖子时，Envoy 会从正文里挖出 `http(s)` 外链，记在 `coverage.modalities["links"]` 的 `details` 里：
+
+- `links`：挖到的外链（已展开短链、已去掉图片 CDN 主机、已去掉帖子自身地址），最多 12 条。
+- `supported` / `unsupported` / `unknown`：按 `read_support_verdict()` 分好的三档，和 Hook 注入的档位同一套判定。
+- `followed`：恒为 `false`。这一条读只报告链接，不追进去。
+
+追读是调用方的下一步：把 `supported` 里的地址逐个交给 `envoy_read`，一次一条，各自按普通来源规则处理——登录墙与不支持的站点回报为缺口，不猜内容。包装帖因此不会被当成本次读取的全部内容。
+
+只有 `x.com` / `twitter.com` 的短链（`t.co`）会被展开：一次重定向上限 3 条，走读取本身那条网络路径（含代理策略），解析不出来就保留短链原样，不让一次跳转失败毁掉整次读取。
+
 ## 实测（2026-11-27）
 
 下表是本机隔离浏览器实读结果，不是推断。短链一列给的是重定向后的落地页。

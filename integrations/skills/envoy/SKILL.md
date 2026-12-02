@@ -423,6 +423,25 @@ say the post is login-walled. Instagram
 profile pages, Xiaohongshu notes, Dailymotion, and non-video Vimeo paths are
 `unknown`: try `envoy_read` first, then fall back.
 
+## Outbound Links In A Post
+
+An image-and-text post is often a wrapper: the caption, a few images, and the
+material that actually matters on a linked page. When a read returns
+`coverage.modalities["links"]`, its `details` carries what the post pointed at:
+
+- `links`: the `http(s)` addresses found in the text, short links expanded,
+  image CDNs and the post's own address removed, at most 12.
+- `supported` / `unsupported` / `unknown`: the same verdict groups the router
+  uses, so a listed GitHub repo is one you may read and a login-walled host is a
+  gap to report.
+- `followed`: always `false`. The read reported the links and did not enter them.
+
+Following up is your next call, not an automatic crawl. Read the `supported`
+addresses one at a time with `envoy_read`, keep the source rules for each (a
+login wall or an unsupported host is a gap, never guessed content), and stop at
+the ones the user's request needs. Do not treat the wrapper caption as the whole
+of the material when `links` is non-empty.
+
 Extractor recognition only selects a route; it does not mean the platform's
 captions or media are available. Use returned timed captions/ASR, page text,
 and frames as separate evidence. If login, verification, private media,

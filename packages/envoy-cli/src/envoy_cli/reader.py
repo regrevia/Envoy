@@ -11046,9 +11046,15 @@ def _reclaim_expired_media() -> None:
 
 def read_public_page(request: ReadRequest) -> ReadResponse:
     try:
-        return _read_public_page_dispatch(request)
+        response = _read_public_page_dispatch(request)
     finally:
         _reclaim_expired_media()
+    # A post is often a wrapper around the link the material actually lives at.
+    # The links are recorded on the read, not fetched: following them is the
+    # caller's next call, so one read still costs one read.
+    from .outbound import annotate as _annotate_outbound_links
+
+    return _annotate_outbound_links(response, str(request.source.url))
 
 
 def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:

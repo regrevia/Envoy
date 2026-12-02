@@ -995,6 +995,33 @@ def _payload_visual_requirement(payload: dict) -> dict | None:
     return None
 
 
+def _payload_outbound_links(payload: dict) -> dict | None:
+    """The link evidence a read attached, or None when it attached none."""
+
+    coverage = payload.get("coverage") if isinstance(payload.get("coverage"), dict) else {}
+    modalities = coverage.get("modalities") if isinstance(coverage.get("modalities"), dict) else {}
+    item = modalities.get("links")
+    details = item.get("details") if isinstance(item, dict) else None
+    return details if isinstance(details, dict) else None
+
+
+def _outbound_links_text(details: dict) -> str:
+    supported = [str(url) for url in details.get("supported") or []]
+    unknown = [str(url) for url in details.get("unknown") or []]
+    gaps = [str(url) for url in details.get("unsupported") or []]
+    parts: list[str] = []
+    if supported:
+        parts.append(
+            f"this material points at {', '.join(supported[:3])}; the text above is "
+            "the wrapper, not the whole of it — read that URL next"
+        )
+    if unknown:
+        parts.append(f"unclassified link(s), try envoy_read: {', '.join(unknown[:3])}")
+    if gaps:
+        parts.append(f"login-walled or unsupported link(s): {', '.join(gaps[:3])}")
+    return "; ".join(parts)
+
+
 def _visual_requirement_text(requirement: dict) -> str:
     block = json.dumps(requirement, ensure_ascii=False, separators=(", ", ": "))
     return (
@@ -1730,6 +1757,10 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
     tail: list[str] = []
     for note in _payload_unresolved(payload)[:4]:
         tail.append(f"Unresolved: {note}")
+    outbound = _payload_outbound_links(payload)
+    outbound_text = _outbound_links_text(outbound) if outbound else ""
+    if outbound_text:
+        tail.append(outbound_text)
     visual_note = _evidence_text(payload, request).strip()
     if visual_note:
         tail.append(visual_note)

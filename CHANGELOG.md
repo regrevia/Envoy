@@ -4,6 +4,15 @@
 
 ### 中文
 
+- 图文帖不再被当成全部内容：读取时从正文里挖出 `http(s)` 外链，写进
+  `coverage.modalities["links"].details`——`links`、按 `read_support_verdict()`
+  分好的 `supported` / `unsupported` / `unknown` 三档，以及恒为 `false` 的
+  `followed`。这一条读只报告，不追进去；追读是调用方的下一次 `envoy_read`。
+  图片 CDN 主机和帖子自身地址会被剔掉，`t.co` 短链按一次重定向展开（上限 3 条，
+  走读取本身那条网络路径，解析不出来就保留原样）。实现落在新模块
+  `envoy_cli/outbound.py`，在 `reader.read_public_page()` 返回前加一层注解，
+  不新增协议字段。
+
 - 劫持型 DNS 的 AAAA 占位地址不再让公开域名整个被拒。这类解析器对没有可达 v6
   主机的名字统一回一个不可路由地址（`2001::/32`、`2001:db8::/32`），于是
   `youtube.com`、`tiktok.com` 会变成「一条真实 IPv4 + 一个 `2001::1`」。占位段现在
@@ -20,7 +29,18 @@
 
 ### English
 
-- A hijacking resolver's AAAA placeholder no longer condemns an entire public host
+- An image-and-text post is no longer treated as the whole of the material: a read
+  now digs the `http(s)` addresses out of the body and records them in
+  `coverage.modalities["links"].details` — `links`, the `supported` /
+  `unsupported` / `unknown` groups the router would give them, and a `followed`
+  that is always `false`. That read reports the links and does not enter them;
+  following up is the caller's next `envoy_read`. Image CDN hosts and the post's
+  own address are removed, and a `t.co` share link is expanded through one
+  redirect (at most 3, over the same network path as the read, kept as-is when it
+  does not resolve). The work lands in a new `envoy_cli/outbound.py`, annotated
+  onto the response by `reader.read_public_page()`, with no protocol field added.
+
+- A single `x.com` / `twitter.com` post- A hijacking resolver's AAAA placeholder no longer condemns an entire public host
   name. Such a resolver answers a name with no reachable v6 host with one unroutable
   address (`2001::/32`, `2001:db8::/32`), so `youtube.com` and `tiktok.com` arrive as
   one real IPv4 answer plus a `2001::1`. The placeholder range is now read as "names no
