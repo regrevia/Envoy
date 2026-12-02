@@ -76,9 +76,11 @@ def build_payload(platforms) -> dict[str, object]:
             "douyin_video": platforms._DOUYIN_VIDEO_RE.pattern,
             "douyin_note": platforms._DOUYIN_NOTE_RE.pattern,
             "douyin_live": platforms._DOUYIN_LIVE_RE.pattern,
+            "x_status": platforms._X_STATUS_RE.pattern,
         },
         "supported": {
             "hosts": sorted(platforms._SUPPORTED_HOSTS),
+            "x_hosts": sorted(platforms._X_HOSTS),
             "host_suffixes": sorted(platforms._SUPPORTED_HOST_SUFFIXES),
             "file_suffixes": sorted(platforms._SUPPORTED_FILE_SUFFIXES),
             "douyin_hosts": sorted(platforms._DOUYIN_READ_HOSTS),

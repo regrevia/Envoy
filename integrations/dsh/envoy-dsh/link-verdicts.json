@@ -3,7 +3,8 @@
   "patterns": {
     "douyin_live": "^/live(?:/|$)",
     "douyin_note": "^/note/",
-    "douyin_video": "^/(?:video|share/video)/\\d+"
+    "douyin_video": "^/(?:video|share/video)/\\d+",
+    "x_status": "^/[A-Za-z0-9_]{1,15}/status(?:es)?/\\d+"
   },
   "supported": {
     "douyin_hosts": [
@@ -139,6 +140,10 @@
       "zenn.dev",
       "zhihu.com",
       "zhuanlan.zhihu.com"
+    ],
+    "x_hosts": [
+      "twitter.com",
+      "x.com"
     ]
   },
   "unsupported": {
@@ -147,9 +152,7 @@
     ],
     "hosts": [
       "apnews.com",
-      "linkedin.com",
-      "twitter.com",
-      "x.com"
+      "linkedin.com"
     ],
     "path_rules": [
       {

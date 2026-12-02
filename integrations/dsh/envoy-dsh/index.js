@@ -430,6 +430,11 @@ export function readSupportVerdict(url) {
   if (host.startsWith('www.')) host = host.slice(4)
 
   if (unsupported.hosts.includes(host)) return 'unsupported'
+  if ((supported.x_hosts || []).includes(host)) {
+    // A post is answerable through oEmbed; a profile, a list or a search page
+    // is a login shell, so the same host answers two ways.
+    return matchesPath(tables.patterns.x_status, path) ? 'supported' : 'unsupported'
+  }
   if (
     unsupported.douyin_live_hosts.includes(host) ||
     (supported.douyin_hosts.includes(host) &&

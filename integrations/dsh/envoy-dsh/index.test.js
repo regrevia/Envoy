@@ -38,8 +38,11 @@ test('readSupportVerdict classifies the three policies', () => {
     ['file:///home/user/notes.md', 'unsupported'],
     ['https://x.com/OpenAI', 'unsupported'],
     ['https://mp.weixin.qq.com/', 'unsupported'],
-    ['https://x.com/someone/status/1234567890', 'unsupported'],
-    ['https://twitter.com/someone/status/1234567890', 'unsupported'],
+    ['https://x.com/someone/status/1234567890', 'supported'],
+    ['https://twitter.com/someone/status/1234567890', 'supported'],
+    ['https://twitter.com/someone/statuses/1234567890', 'supported'],
+    ['https://x.com/someone/status/1234567890/photo/1', 'supported'],
+    ['https://x.com/i/lists/1', 'unsupported'],
     ['https://www.instagram.com/p/CxYzAbCdEfG/', 'unsupported'],
     ['https://www.linkedin.com/posts/someone-activity-123', 'unsupported'],
     ['https://live.douyin.com/123456', 'unsupported'],
@@ -93,7 +96,7 @@ test('unknown links keep the try-envoy-first policy', () => {
 test('mixed prompt groups links once per verdict and keeps one marker', () => {
   const urls = [
     'https://www.bilibili.com/video/BV1xx411c7mD',
-    'https://x.com/someone/status/1234567890',
+    'https://www.instagram.com/p/CxYzAbCdEfG/',
     'https://example.com/a',
   ]
   const text = buildRoutingText(urls, 'zh')
