@@ -182,6 +182,14 @@ Verified on **Claude Code**, **Codex**, and **DeepSeek Harness**.
 
 Envoy ships as the local `envoy` command plus plugins and skills for Claude Code, Codex, and DeepSeek Harness. Install it once and run the complete link-reading workflow on your machine.
 
+### Try it in 60 seconds
+
+One real link → returned `[mm:ss]` transcript segments → whatever was not reached listed as pending coverage (a TED talk read at 0–30 s).
+
+![60-second demo: link → [mm:ss] segments → pending coverage](docs/demo/envoy-demo-60s.gif)
+
+The recording and the commands to reproduce it are in [docs/demo/README.md](docs/demo/README.md); what each site actually returns is in [link support](docs/link-support-matrix.md).
+
 ### Install
 
 One line per host. The installer only needs `curl`: it installs uv and Python 3.11 itself and prints `envoy install: runtime … protocol … browser …` when done.
