@@ -70,6 +70,12 @@ _DOUBAN = re.compile(
 _DOUBAN_REFERER = {"Referer": "https://m.douban.com/"}
 _JUEJIN = re.compile(r"^https?://juejin\.cn/post/(?P<id>\d{19})(?:[/?#].*)?$")
 _SSPAI = re.compile(r"^https?://sspai\.com/post/(?P<id>\d+)/?(?:[?#].*)?$")
+# A single public post is answerable; a profile or timeline is the login shell
+# and stays where it was, so the pattern names ``/status/<id>`` and nothing else.
+_X_STATUS = re.compile(
+    r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/"
+    r"(?P<user>[A-Za-z0-9_]{1,15})/status(?:es)?/(?P<id>\d+)(?:[/?#].*)?$"
+)
 _VIMEO = re.compile(r"^https?://(?:www\.)?vimeo\.com/(?P<id>\d+)(?:[/?#].*)?$")
 
 # Every endpoint-only backend and one URL it must answer. The tuple is also the
@@ -84,6 +90,7 @@ SITE_BACKENDS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("douban", _DOUBAN, "https://movie.douban.com/subject/1292052/"),
     ("juejin", _JUEJIN, "https://juejin.cn/post/7000000000000000000"),
     ("sspai", _SSPAI, "https://sspai.com/post/117529"),
+    ("x", _X_STATUS, "https://x.com/jack/status/20"),
     ("vimeo", _VIMEO, "https://vimeo.com/76979871"),
 )
 
@@ -601,6 +608,55 @@ def _vimeo(client: httpx.Client, video_id: str, budget: float) -> dict | None:
     )
 
 
+# oEmbed closes the blockquote with the attribution and the date
+# (``— Name (@handle) July 20, 2025``). The read already builds a byline from
+# ``author_name`` and ``author_url``, so that footer repeats the header. It is
+# recognised by position and shape -- last line, dash, then ``(@handle)`` -- so a
+# dash inside the post itself is left alone.
+_X_ATTRIBUTION = re.compile(
+    r"(?:^|\n)[ \t]*(?:—|--?)[ \t]+[^\n]*\(@[A-Za-z0-9_]+\)[^\n]*\Z"
+)
+
+
+def _x_status(
+    client: httpx.Client, user: str, status_id: str, budget: float
+) -> dict | None:
+    """Answer one public post from X's own oEmbed endpoint.
+
+    The page itself is a login shell, so the text never comes from it. oEmbed
+    is the endpoint X publishes for embedding a single post, it needs no
+    account and returns the post text in a blockquote. A post that is not
+    public answers ``404`` and there is nothing else to try: the caller turns
+    that into ``source_unavailable`` rather than an empty read.
+    """
+
+    page_url = f"https://x.com/{user}/status/{status_id}"
+    endpoint = (
+        "https://publish.x.com/oembed?url=" + quote(page_url, safe="") + "&omit_script=1"
+    )
+    payload = _get_json(client, endpoint, budget=min(budget, _HTTP_TIMEOUT + 2))
+    if not isinstance(payload, dict):
+        return None
+    author = _plain(payload.get("author_name"))
+    body = _plain(payload.get("html"))
+    footnote = _X_ATTRIBUTION.search(body)
+    if footnote:
+        body = body[: footnote.start()].strip()
+    if not body:
+        return None
+    handle = str(payload.get("author_url") or "").rstrip("/").rsplit("/", 1)[-1]
+    lines = [author or f"@{handle}" or page_url, f"@{handle}" if handle else "", "", body]
+    return _result(
+        "x",
+        title=author or f"@{handle}" or page_url,
+        text="\n".join(line for line in lines if line),
+        url=str(payload.get("url") or page_url),
+        # A post is a sentence as often as it is a paragraph, and oEmbed owns
+        # the whole of it, so this backend declares its own low floor.
+        min_chars=1,
+    )
+
+
 # One row per backend: the order is the order the walk tries them, and the
 # pattern is the only thing that decides which row a URL belongs to. Handlers
 # take the match, extract the id they need, and answer with a result dict or
@@ -634,6 +690,7 @@ _BACKENDS: dict[str, _Backend] = {
     "juejin": lambda c, m, b: _juejin(c, m.group("id"), b),
     "sspai": lambda c, m, b: _sspai(c, m.group("id"), b),
     "vimeo": lambda c, m, b: _vimeo(c, m.group("id"), b),
+    "x": lambda c, m, b: _x_status(c, m.group("user"), m.group("id"), b),
 }
 
 # The last typed failure this task produced, so a caller that went through the

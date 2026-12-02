@@ -617,3 +617,147 @@ def test_fallback_title_block_is_not_split_into_characters(monkeypatch):
     response = reader._public_api_fallback_response(request, url, fallback)
 
     assert response.blocks[0].content.text == "The New Vimeo Player"
+
+
+def test_x_status_reads_the_public_oembed_answer(monkeypatch):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return _json(
+            {
+                "url": "https://x.com/github/status/1946985970777157770",
+                "author_name": "GitHub",
+                "author_url": "https://x.com/github",
+                "html": (
+                    '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">'
+                    "The Git project announced 7 new security vulnerabilities."
+                    ' <a href="https://t.co/3dXIFpNFoB">https://t.co/3dXIFpNFoB</a>'
+                    "</p>&mdash; GitHub (@github) <a href=\"x\">July 20, 2025</a>"
+                    "</blockquote>"
+                ),
+            }
+        )
+
+    monkeypatch.setattr(fallbacks, "_client", _serve(handler))
+    url = "https://x.com/github/status/1946985970777157770"
+    fallback = fallbacks.public_api_fallback(url)
+
+    assert fallbacks.route_backend(url) == "x"
+    assert fallback["backend"] == "x"
+    assert "7 new security vulnerabilities" in fallback["text"]
+    assert "@github" in fallback["text"]
+    assert fallback["title"] == "GitHub"
+    # A post is often one sentence, so the backend declares its own low floor.
+    assert fallback["min_chars"] == 1
+    assert seen and "publish.x.com/oembed" in seen[0]
+    assert "omit_script=1" in seen[0]
+
+
+def test_x_twitter_host_reads_the_same_post(monkeypatch):
+    monkeypatch.setattr(
+        fallbacks,
+        "_client",
+        _serve(
+            lambda request: _json(
+                {
+                    "url": "https://x.com/jack/status/20",
+                    "author_name": "jack",
+                    "author_url": "https://x.com/jack",
+                    "html": '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">'
+                    "just setting up my twttr</p>&mdash; jack (@jack)</blockquote>",
+                }
+            )
+        ),
+    )
+
+    fallback = fallbacks.public_api_fallback("https://twitter.com/jack/status/20")
+
+    assert fallback["backend"] == "x"
+    assert "just setting up my twttr" in fallback["text"]
+
+
+def test_the_oembed_attribution_footer_is_dropped_from_the_body(monkeypatch):
+    monkeypatch.setattr(
+        fallbacks,
+        "_client",
+        _serve(
+            lambda request: _json(
+                {
+                    "url": "https://x.com/jack/status/21",
+                    "author_name": "Biz Stone",
+                    "author_url": "https://x.com/biz",
+                    "html": '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">'
+                    "just setting up my twttr</p>&mdash; Biz Stone (@biz) "
+                    '<a href="https://x.com/biz/status/21">March 21, 2006</a>'
+                    "</blockquote>",
+                }
+            )
+        ),
+    )
+
+    fallback = fallbacks.public_api_fallback("https://x.com/jack/status/21")
+
+    # The byline already names the author; repeating it at the end reads as
+    # part of the post.
+    assert "just setting up my twttr" in fallback["text"]
+    assert "March 21, 2006" not in fallback["text"]
+    assert "@biz" in fallback["text"]
+    assert fallback["text"].count("@biz") == 1
+
+
+def test_a_dash_inside_the_post_survives(monkeypatch):
+    quoted = "Shipping today &mdash; and not a day sooner"
+    monkeypatch.setattr(
+        fallbacks,
+        "_client",
+        _serve(
+            lambda request: _json(
+                {
+                    "url": "https://x.com/github/status/1946985970777157770",
+                    "author_name": "GitHub",
+                    "author_url": "https://x.com/github",
+                    "html": '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">'
+                    + quoted
+                    + '</p>&mdash; GitHub (@github) <a href="x">July 20, 2025</a>'
+                    "</blockquote>",
+                }
+            )
+        ),
+    )
+
+    fallback = fallbacks.public_api_fallback(
+        "https://x.com/github/status/1946985970777157770"
+    )
+
+    # Only the trailing attribution goes; a dash in the post itself stays.
+    assert "Shipping today" in fallback["text"]
+    assert "not a day sooner" in fallback["text"]
+
+
+def test_a_post_that_is_not_public_reports_source_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        fallbacks,
+        "_client",
+        _serve(lambda request: httpx.Response(404, text="<title>X / ?</title>")),
+    )
+
+    outcome = fallbacks.public_api_fallback_outcome(
+        "https://x.com/jack/status/24", max_work_seconds=10
+    )
+
+    assert not isinstance(outcome, dict)
+    assert outcome.code is fallbacks.ErrorCode.SOURCE_UNAVAILABLE
+    assert outcome.retryable is False
+    # A login shell must not be reported as an empty post.
+    assert outcome.code is not fallbacks.ErrorCode.EMPTY_CONTENT
+
+
+def test_a_profile_is_not_a_post_and_stays_unsupported():
+    from envoy_cli import platforms
+
+    assert platforms.read_support_verdict("https://x.com/OpenAI") == "unsupported"
+    assert (
+        platforms.read_support_verdict("https://x.com/OpenAI/status/123") == "supported"
+    )
+    assert fallbacks.route_backend("https://x.com/OpenAI") is None

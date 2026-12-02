@@ -404,10 +404,13 @@ or recommendation videos never enter video ASR as evidence for the note.
 Send YouTube, Bilibili, Douyin, TikTok, Kuaishou, Weibo, and Vimeo single-video
 links through `mcp__envoy__envoy_read`. It reads them today, with the caveats below.
 
-Do not send Instagram items (`/p/`, `/reel/`, `/tv/`) or any `x.com` /
-`twitter.com` link to Envoy. The routing verdict for both is `unsupported`
-today: the anonymous page is a login wall, so an Envoy call is a wasted round
-trip. Use the host's native fetch, or say the post is login-walled. Instagram
+A single post link (`https://x.com/<user>/status/<id>`) is `supported`: send it
+to Envoy, which reads the text from X's own oEmbed endpoint without an account.
+A profile, list or search URL is not a post: do not send Instagram items
+(`/p/`, `/reel/`, `/tv/`) or an `x.com` / `twitter.com` profile to Envoy.
+The routing verdict for those is `unsupported`: the anonymous page is a login
+wall, so an Envoy call is a wasted round trip. Use the host's native fetch, or
+say the post is login-walled. Instagram
 profile pages, Xiaohongshu notes, Dailymotion, and non-video Vimeo paths are
 `unknown`: try `mcp__envoy__envoy_read` first, then fall back.
 

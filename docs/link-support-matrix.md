@@ -12,7 +12,8 @@ so a share URL keeps the verdict of its share family.
 | `youtube.com/watch`, `youtu.be/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
 | `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Platform support is claimed, not a promise that this machine reaches the network. |
 | `instagram.com/p/`, `/reel/`, `/tv/` | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
-| `x.com`, `twitter.com` (any path today) | `unsupported` | Do not call Envoy today. Use the host's native fetch, or state that it is login-walled. |
+| `x.com`, `twitter.com` single post (`/<user>/status/<id>`) | `supported` | Call `envoy_read`. The post text comes from X's own oEmbed endpoint, unauthenticated; a post that is not public reports `source_unavailable`. |
+| `x.com`, `twitter.com` profile, list or search | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
 | `instagram.com/<user>/` profile page | `unknown` | Try `envoy_read` first, then fall back. |
 | `xiaohongshu.com`, `xhslink.com` | `unknown` | Try `envoy_read` first, then fall back. |
 | `dailymotion.com`, non-video `vimeo.com` paths | `unknown` | Try `envoy_read` first, then fall back. |
@@ -62,7 +63,7 @@ so a share URL keeps the verdict of its share family.
 `read_support_verdict(url)` 在 `classify_public_url()` 之上给出静态的三档判定，不联网、不解析短链，只回答「这一条现在交给 Envoy 值不值得」：
 
 - `supported`：本机已实测能读到正文/媒体，或 `docs/acceptance/platform-coverage-matrix-2026-10-21.md` 里有 accepted 记录。包括 B 站（含短链）、抖音视频/图文（含 `v.douyin.com` 短链）、微博博文与 `tv/show`、TikTok（本机网络不可达也算平台支持）、YouTube / `youtu.be`（有 bot wall 与有界范围的已知限制，判定仍是 supported）、快手、视频号、小宇宙、公众号文章、知乎、36kr、GitHub/gist、Wikipedia、MDN、arXiv，以及 PDF/音视频/RSS 直链。Hook 对这些链接写「以下链接用 envoy_read 读」。
-- `unsupported`：已确认匿名访问拿不到内容，调用 Envoy 只是白跑一次。当前是 Instagram 单条（`/p/`、`/reel/`、`/tv/`）、整个 `x.com` / `twitter.com`（不只是单条 status）、LinkedIn、抖音直播（`live.douyin.com`、`/live/`）、Telegram 私有频道（`t.me/+…`、`/joinchat/`、`/c/`）、公众号主页 `mp.weixin.qq.com/`。Hook 对这些写「不要调用 envoy 工具」，让模型直接用宿主原生抓取或明说读不到。判定只收有实测或矩阵结论支撑的站点；只是本机网络超时（如 Pinterest、Amazon）不算 unsupported，保持 `unknown`。
+- `unsupported`：已确认匿名访问拿不到内容，调用 Envoy 只是白跑一次。当前是 Instagram 单条（`/p/`、`/reel/`、`/tv/`）、`x.com` / `twitter.com` 的个人页与列表页（单条 `/<user>/status/<id>` 走 oEmbed，属 `supported`）、LinkedIn、抖音直播（`live.douyin.com`、`/live/`）、Telegram 私有频道（`t.me/+…`、`/joinchat/`、`/c/`）、公众号主页 `mp.weixin.qq.com/`。Hook 对这些写「不要调用 envoy 工具」，让模型直接用宿主原生抓取或明说读不到。判定只收有实测或矩阵结论支撑的站点；只是本机网络超时（如 Pinterest、Amazon）不算 unsupported，保持 `unknown`。
 - `unknown`：其余全部，含 Vimeo 非单条路径、Dailymotion、Instagram 个人主页、小红书（含 `xhslink`）以及未收录站点。Hook 维持原文案：先试 `envoy_read`，失败再回退原生抓取。
 
 降级顺序固定：`unsupported` 直接走宿主原生；`unknown` 先 Envoy 后原生；`supported` 先 Envoy。无论哪档，Envoy 返回 `blocked` / `challenge_required`、明确需要登录或验证码时都回退原生并向用户说明原因。同一轮里既有 supported 又有 unsupported 时，Hook 按档分组注入，不把两类混成一句话。

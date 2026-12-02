@@ -46,8 +46,9 @@ LIVE_VERDICTS = [
     (TIKTOK, "supported"),
     (INSTAGRAM_ITEM, "unsupported"),
     (INSTAGRAM_PROFILE, "unknown"),
-    (X_POST, "unsupported"),
-    (TWITTER_POST, "unsupported"),
+    (X_POST, "supported"),
+    (TWITTER_POST, "supported"),
+    ("https://x.com/somecreator", "unsupported"),
     (XIAOHONGSHU, "unknown"),
     (DAILYMOTION, "unknown"),
 ]
@@ -59,8 +60,8 @@ DOC_ROWS = [
     ("tiktok.com", "supported"),
     ("vm.tiktok.com", "supported"),
     ("instagram.com/p/", "unsupported"),
-    ("x.com", "unsupported"),
-    ("twitter.com", "unsupported"),
+    ("`x.com`, `twitter.com` single post", "supported"),
+    ("`x.com`, `twitter.com` profile", "unsupported"),
     ("instagram.com/<user>/", "unknown"),
     ("xiaohongshu.com", "unknown"),
     ("dailymotion.com", "unknown"),
@@ -130,9 +131,11 @@ def test_skill_and_hook_agree_on_an_instagram_item() -> None:
 
 
 def test_skill_and_hook_agree_on_an_x_post() -> None:
-    context = build_prompt_context([X_POST], language="en")
-    assert "Do not call Envoy tools" in context
-    assert X_POST not in context.split("Do not call Envoy tools")[0]
+    post = build_prompt_context([X_POST], language="en")
+    profile = build_prompt_context(["https://x.com/somecreator"], language="en")
+    assert "Read these links with `envoy_read`" in post
+    assert "Do not call Envoy tools" not in post
+    assert "Do not call Envoy tools" in profile
     assert "`x.com`" in _skill_video_section()
 
 
@@ -144,11 +147,12 @@ def test_hook_still_routes_youtube_to_envoy() -> None:
 
 
 def test_hook_splits_a_mixed_prompt_by_verdict() -> None:
-    context = build_prompt_context([YOUTUBE, X_POST], language="en")
+    profile = "https://x.com/somecreator"
+    context = build_prompt_context([YOUTUBE, profile], language="en")
     confident, refused = context.split("Do not call Envoy tools")
     assert YOUTUBE in confident
-    assert X_POST in refused
-    assert X_POST not in confident
+    assert profile in refused
+    assert profile not in confident
 
 
 def test_install_does_not_point_at_a_missing_document() -> None:

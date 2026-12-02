@@ -12,6 +12,12 @@
   `is_unroutable_placeholder()`，`reader._all_global()` 与 `media.public_network_guard()`
   的解析与重定向校验同步生效；调用方手写的字面地址不享受这条豁免。
 
+- `x.com` / `twitter.com` 的单条帖（`/<user>/status/<id>`）现在算 `supported`：正文
+  从 X 自己的 oEmbed（`publish.x.com/oembed`）取，不需要账号。个人页、列表页、搜索页
+  仍是登录墙，继续判 `unsupported`。拿不到公开帖时回报 `source_unavailable`
+  （不可重试），不会伪装成一条空帖。路由加在 `fallbacks.SITE_BACKENDS` 的 `x` 行，
+  判定口径在 `platforms.read_support_verdict()`。
+
 ### English
 
 - A hijacking resolver's AAAA placeholder no longer condemns an entire public host
@@ -24,6 +30,14 @@
   `is_unroutable_placeholder()`, and applies to both `reader._all_global()` and the
   resolution and redirect checks in `media.public_network_guard()`; a literal address
   written by a caller gets no such allowance.
+
+- A single `x.com` / `twitter.com` post (`/<user>/status/<id>`) now reads as
+  `supported`: the text comes from X's own oEmbed endpoint
+  (`publish.x.com/oembed`) and needs no account. A profile, list or search page is
+  still a login wall and stays `unsupported`. A post that is not public reports
+  `source_unavailable` (not retryable) instead of posing as an empty post. The
+  route is one row in `fallbacks.SITE_BACKENDS`; the verdict is decided in
+  `platforms.read_support_verdict()`.
 
 ## 0.1.65 - 2026-12-02
 

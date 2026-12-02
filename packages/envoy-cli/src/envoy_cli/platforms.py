@@ -284,7 +284,15 @@ _WECHAT_HOME_RE = re.compile(r"^/?$")
 _VIMEO_VIDEO_RE = re.compile(r"/\d+/?")
 
 
-_UNSUPPORTED_HOSTS = {"linkedin.com", "apnews.com", "x.com", "twitter.com"}
+_UNSUPPORTED_HOSTS = {"linkedin.com", "apnews.com"}
+
+# A single public post is answerable through X's own oEmbed endpoint; a profile,
+# a search or a timeline is the login shell and stays unsupported, so the two
+# are decided by path and never by host alone.
+_X_HOSTS = {"x.com", "twitter.com"}
+_X_STATUS_RE = re.compile(
+    r"^/[A-Za-z0-9_]{1,15}/status(?:es)?/\d+", re.IGNORECASE
+)
 _DOUYIN_READ_HOSTS = {"douyin.com", "m.douyin.com", "iesdouyin.com"}
 
 # Hosts whose public pages Envoy has read on this machine, or that have an
@@ -457,6 +465,8 @@ def read_support_verdict(value: str) -> str:
         host = host[4:]
     if host in _UNSUPPORTED_HOSTS:
         return "unsupported"
+    if host in _X_HOSTS:
+        return "supported" if _X_STATUS_RE.match(path) else "unsupported"
     if host in _DOUYIN_LIVE_HOSTS or (
         host in _DOUYIN_READ_HOSTS and _DOUYIN_LIVE_RE.match(path)
     ):

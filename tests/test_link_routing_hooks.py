@@ -492,12 +492,12 @@ def test_context_groups_supported_links_to_envoy_read():
 
 def test_context_routes_unsupported_links_to_native_fetch():
     context = build_prompt_context(
-        ["https://x.com/user/status/123", "https://www.instagram.com/p/Cabc123/"],
+        ["https://x.com/OpenAI", "https://www.instagram.com/p/Cabc123/"],
         host="codex",
     )
     assert "以下链接不要调用 envoy 工具" in context
     assert "web fetch" in context
-    assert "https://x.com/user/status/123" in context
+    assert "https://x.com/OpenAI" in context
     assert "https://www.instagram.com/p/Cabc123/" in context
     assert "以下链接用 envoy_read 读" not in context
 
@@ -513,7 +513,7 @@ def test_context_injects_verdict_groups_separately_for_mixed_prompt():
     context = build_prompt_context(
         [
             "https://www.douyin.com/video/7300000000000000000",
-            "https://x.com/user/status/123",
+            "https://x.com/OpenAI",
             "https://example.com/a",
         ],
         host="codex",
@@ -522,10 +522,20 @@ def test_context_injects_verdict_groups_separately_for_mixed_prompt():
     assert "以下链接不要调用 envoy 工具" in context
     assert "以下链接先试 envoy_read" in context
     assert "7300000000000000000" in context
-    assert "x.com/user/status/123" in context
+    assert "x.com/OpenAI" in context
     assert "example.com/a" in context
     assert context.startswith(HOOK_MARKER)
     assert context.count(HOOK_MARKER) == 1
+
+
+def test_context_routes_a_single_x_post_to_envoy_but_not_a_profile():
+    post = build_prompt_context(["https://x.com/user/status/123"], host="codex")
+    profile = build_prompt_context(["https://x.com/user"], host="codex")
+    assert "以下链接用 envoy_read 读" in post
+    assert "https://x.com/user/status/123" in post
+    assert "以下链接不要调用 envoy 工具" not in post
+    assert "以下链接不要调用 envoy 工具" in profile
+    assert "https://x.com/user" in profile
 
 
 def test_context_groups_links_in_english_too():
@@ -533,7 +543,7 @@ def test_context_groups_links_in_english_too():
         ["https://www.bilibili.com/video/BV1GJ411x7h7"], host="codex", language="en"
     )
     unsupported = build_prompt_context(
-        ["https://x.com/user/status/123"], host="codex", language="en"
+        ["https://x.com/OpenAI"], host="codex", language="en"
     )
     assert "Read these links with `envoy_read`" in supported
     assert "Do not call Envoy tools" in unsupported
