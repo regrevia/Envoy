@@ -30,6 +30,21 @@ codex plugin list
 
 For a local checkout pass the checkout directory to `plugin marketplace add`.
 
+### Approve the hook once
+
+Codex records a trust decision for every user-level hook and skips the ones it
+has not been told about, so the first prompt after install goes through
+unrouted. Open `/hooks` in Codex, select the `envoy` `UserPromptSubmit` entry,
+and approve it. Until you do, `envoy hook status --host codex` reports
+`trusted: unknown` — the approval leaves no trace on disk, so that line stays
+`unknown` even after Codex accepts the hook and the policy starts arriving.
+Confirm from the other side instead: ask Codex whether it can see
+`[envoy-link-routing]` for a prompt that carries a public link.
+
+The approval survives restarts, but it is tied to the entry Codex was shown:
+editing `~/.codex/envoy/hooks/envoy-hook.sh`, or reinstalling a version that
+changes that entry, brings the prompt back.
+
 ## What it adds
 
 - **MCP**: starts `envoy mcp`, so the default catalog is
