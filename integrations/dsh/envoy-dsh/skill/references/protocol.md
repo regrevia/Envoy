@@ -133,34 +133,25 @@ techniques.
 
 ## Sign-in handoff
 
-A read that answers with a sign-in or risk-control page returns `blocked` and
-`details.needs_user_action` (`kind: "login_or_verification"`) with an
-`action_id` and a `resume_token`. The first option is `in_chat_sign_in`: the
-model calls `envoy_auth` with `action: "open"` and the blocked `url`, and gets
-back `screen_path` — a picture of the site's sign-in page, usually the QR code —
-that it shows to the user; the same page accepts a phone number and an SMS code
-when scanning is not handy. The browser runs in the background between calls, so
-one scan covers every pause for that site in the batch. `action: "status"`
-reports `signed_in` once the page loads content on its own; then re-read the
-original link. `action: "cancel"` closes the background worker. The same
-operation is available outside MCP as `envoy auth shot --url <link> --json`;
-`envoy auth verify --action-id <id>` checks the link after the person signs in.
+When a read returns `blocked` with `details.needs_user_action.kind:
+"login_or_verification"`, pass the associated `action_id` or blocked URL to
+`envoy_auth` with `action: "open"`. The local browser window lets the user
+enter credentials directly on the site. Passwords and SMS codes stay out
+of tool requests.
 
-`envoy_auth` ships **off**. While it is off the tool is absent from `tools/list`,
-a blocked read carries `needs_user_action.credential_handoff.enabled: false`
-with `how_to_enable`, and a stored session is never attached. Relay this to the
-user once: `envoy auth handoff on` (or `ENVOY_CREDENTIAL_HANDOFF=1` for one
-shell), with `envoy auth handoff status|off` for the rest. Never call
-`envoy_auth` after a `blocked` answer that says the switch is off; tell the user
-the command and stop until they enable it.
+With `visible: false`, Envoy can return `screen_path` and `picture_markdown`
+for the site's recognized QR element. If the user cannot see the QR, reopen
+the same action with `visible: true`. After sign-in, `action: "status"`
+checks the original URL. Continue the read on `verified`. On
+`verification_failed`, report the reason and keep affected items paused.
+`action: "cancel"` closes the login browser. The CLI equivalents are
+`envoy auth open`, `envoy auth shot`, and `envoy auth verify`.
 
-When the user is already signed in to the site in their own browser on this
-machine, the faster path needs no scan and no terminal: `envoy_auth` with
-`action: "import"`, `url`, and `browser` (`chrome`, `edge`, `brave`, `vivaldi`,
-`chromium`, or `safari`). Envoy copies that site's cookies into its own local
-store (mode 600) and answers with `imported`, `domains`, and cookie names only —
-then `mcp__envoy__envoy_read` the same link. Cookie values are never returned, logged, or
-uploaded; do not ask the user for a password or repeat names back.
+The local login window is enabled by default. Reusing a personal browser
+session is opt-in via `envoy auth handoff on`. When the user chooses this
+option, use `action: "import"` with the target URL and browser. Read the
+original link after the import to check that the session works. Cookie
+values stay in the local store and are not returned by the tool.
 
 ## Expand long text
 

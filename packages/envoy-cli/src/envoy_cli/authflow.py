@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -68,10 +69,15 @@ def _profile_session_hosts() -> dict[str, float]:
     return {str(key).lower(): float(value or 0) for key, value in hosts.items()}
 
 
+def session_cookie_host(host: str) -> str:
+    name = (host or "").strip().lower()
+    return "www.youtube.com" if name == "youtu.be" else name
+
+
 def mark_profile_session(host: str) -> None:
     """Record that ``host`` now answers a signed-in session in the profile."""
 
-    name = str(host or "").strip().lower()
+    name = session_cookie_host(host)
     if not name:
         return
     stored = _profile_session_hosts()
@@ -85,13 +91,18 @@ def mark_profile_session(host: str) -> None:
 def profile_session_known(host: str) -> bool:
     """True when a sign-in was completed in this profile for ``host`` or its parent."""
 
-    name = str(host or "").strip().lower()
+    name = session_cookie_host(host)
     if not name:
         return False
-    for known in _profile_session_hosts():
+    for stored in _profile_session_hosts():
+        known = session_cookie_host(stored)
         if name == known or name.endswith("." + known) or known.endswith("." + name):
             return True
     return False
+
+
+def valid_action_id(action_id: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", action_id))
 
 
 def _action_path(action_id: str) -> Path:
@@ -160,7 +171,7 @@ def create_auth_action(
 
 def load_auth_action(action_id: str) -> dict | None:
     action_id = str(action_id or "").strip()
-    if not action_id or "/" in action_id or action_id.startswith("."):
+    if not valid_action_id(action_id):
         return None
     path = _action_path(action_id)
     try:

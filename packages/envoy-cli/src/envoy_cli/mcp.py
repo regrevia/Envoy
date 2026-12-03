@@ -393,25 +393,10 @@ AUTH_SCHEMA = {
     "properties": {
         "action": {
             "type": "string",
-            "enum": ["open", "submit", "status", "cancel", "import"],
+            "enum": ["open", "status", "cancel", "import"],
         },
         "action_id": {"type": ["string", "null"]},
         "url": {"type": ["string", "null"]},
-        "phone": {
-            "type": ["string", "null"],
-            "description": (
-                "For action 'submit': the phone number the user gave for this "
-                "sign-in page. Typed into the page that is already open; never "
-                "echoed back or stored anywhere else."
-            ),
-        },
-        "code": {
-            "type": ["string", "null"],
-            "description": (
-                "For action 'submit': the SMS code the user received. Sent once "
-                "to the same open page."
-            ),
-        },
         "browser": {
             "type": "string",
             "enum": ["chrome", "edge", "brave", "vivaldi", "chromium", "safari"],
@@ -422,7 +407,7 @@ AUTH_SCHEMA = {
             ),
         },
         "timeout_seconds": {"type": "integer", "minimum": 30, "maximum": 900},
-        "visible": {"type": "boolean", "default": False},
+        "visible": {"type": "boolean", "default": True},
     },
 }
 
@@ -740,26 +725,13 @@ TOOLS = [
     {
         "name": "envoy_auth",
         "description": (
-            "Hand a sign-in that needs a human to the user, in the chat. Use it "
-            "when envoy_read returns challenge_required or login required on a "
-            "site whose content the user wants: action 'open' starts the site's "
-            "own sign-in page in a background browser of its own and returns a "
-            "screenshot of it (usually the QR code to scan); show that picture to "
-            "the user with its absolute path, then call action 'status' after they "
-            "finish and re-read the original link. The page in that picture also "
-            "accepts a phone number and an SMS code when scanning is not handy, so "
-            "either way the person never leaves the chat. The browser stays open "
-            "in the background between calls and the user never has to find a "
-            "terminal. action 'cancel' closes it. The session stays in "
-            "Envoy's own profile and every later read of that site uses it, "
-            "including video subtitle and stream requests, so one sign-in fixes "
-            "the link. action 'import' with browser 'chrome'/'edge'/'safari' is "
-            "the fallback for a session the user already has: it copies that "
-            "site's cookies into Envoy's local store (off until the user runs "
-            "`envoy auth handoff on`); only counts and cookie names come back, "
-            "never values. Pass action_id when a previous open gave one, or url "
-            "to start from a link. Reach for this tool instead of telling the "
-            "user the link cannot be read."
+            "Open the site's sign-in page after envoy_read reports a login wall. "
+            "Use action 'open' with the blocked action_id or URL. The user enters "
+            "credentials directly in the browser window. With visible:false, "
+            "show the site's QR code to the user if available. Call 'status' after "
+            "sign-in to verify the original link, or 'cancel' to close the window. "
+            "Use 'import' only when the user chose to reuse their local browser "
+            "session for this site and enabled credential handoff."
         ),
         "inputSchema": AUTH_SCHEMA,
     },
@@ -967,18 +939,19 @@ def _action_text(action: dict) -> str:
         for option in options
         if isinstance(option, dict)
     }
-    if "in_chat_sign_in" in kinds:
-        parts.append(
-            "Do this yourself now: call envoy_auth with action 'open' and the "
-            "source url -- no terminal and no restart is needed."
-        )
     action_id = str(action.get("action_id") or "").strip()
-    if action_id:
-        parts.append(
-            f"After the user signs in, call envoy_auth {{action:'status', "
-            f"action_id:'{action_id}'}} and then re-read the source; nothing is "
-            f"returned until that status says signed_in."
-        )
+    if "in_chat_sign_in" in kinds:
+        if action_id:
+            parts.append(
+                f"Call envoy_auth {{action:'open', action_id:'{action_id}'}} to open "
+                "the site's browser window."
+            )
+            parts.append(
+                f"After sign-in, call envoy_auth {{action:'status', action_id:'{action_id}'}}. "
+                "Continue reading once the status is verified."
+            )
+        else:
+            parts.append("Call envoy_auth with action 'open' and the source URL.")
     return " ".join(parts)
 
 
@@ -2566,31 +2539,47 @@ def _knowledge_payload(arguments: dict) -> dict:
 
 
 def _waiting_instruction(result: dict) -> str:
-    """Say which half of the gate the page is waiting on, in one sentence."""
-
-    phase = str(result.get("phase") or "")
-    action_id = str(result.get("action_id") or "")
-    if phase == "waiting_for_code":
+    if result.get("browser") == "visible":
         return (
-            "the number is already on the page. Ask the user only for the SMS code "
-            "that arrives, send it with envoy_auth {action:'submit', action_id:'"
-            + action_id + "', code}, then check envoy_auth {action:'status'} for "
-            "signed_in. Do not ask for the number again, do not re-read the source "
-            "yet, and do not repeat the code back to them."
-        )
-    if phase == "waiting_for_scan":
-        return (
-            "waiting for a scan; relay picture_markdown again if the user lost it, "
-            "or offer the phone number and SMS code route on the same page: ask for "
-            "the number, send it with envoy_auth {action:'submit', action_id:'"
-            + action_id + "', phone}, then send the code that arrives the same way. "
-            "Do not re-read the source yet."
+            "Ask the user to finish sign-in directly in the site's browser window, "
+            "then call envoy_auth {action:'status', action_id}."
         )
     return (
-        "still waiting for the human; relay picture_markdown again if they lost it "
-        "and remind them they can scan the code or use the phone number and SMS code "
-        "on that page instead; do not re-read the source yet"
+        "If picture_markdown is available, show the site's QR code to the user "
+        "and call envoy_auth {action:'status', action_id} after they scan it. "
+        "For password or SMS code entry, reopen the same action_id with visible:true "
+        "so the user can type directly into the site."
     )
+
+
+def _finish_auth_verification(payload: dict) -> dict:
+    from . import authflow, auth_window, browser
+
+    action_id = str(payload.get("action_id") or "")
+    source_url = payload.get("source_url")
+    action = authflow.load_auth_action(action_id) or {}
+    verification = action.get("last_verification")
+    if source_url and not verification:
+        browser.reset_profile_cookie_cache()
+        verification = auth_window.verify_source(source_url)
+        if verification.get("reason") != "verification_timeout":
+            authflow.record_verification(action_id, verification)
+    verified = bool(verification and verification.get("page_access") and verification.get("headless_reusable"))
+    timed_out = bool(verification and verification.get("reason") == "verification_timeout")
+    payload.pop("screen_path", None)
+    payload.update(
+        status="verified" if verified else "verification_failed",
+        action_status="ok" if verified else ("verifying" if timed_out else "failed"),
+        result="ready" if verified else "blocked",
+        verification=verification,
+        instruction=(
+            "The original link is readable. Continue with envoy_read on source_url."
+            if verified else "The original link could not be verified. Check the verification reason."
+        ),
+    )
+    if timed_out:
+        payload["instruction"] = "Verification timed out. Call envoy_auth status to try verification again."
+    return payload
 
 
 def _auth_payload(arguments: dict) -> dict:
@@ -2645,54 +2634,29 @@ def _auth_payload(arguments: dict) -> dict:
             url,
             action_id=action_id or None,
             timeout_seconds=timeout_seconds,
-            visible=bool(arguments.get("visible")),
+            visible=arguments.get("visible", True),
         )
         payload.update(result)
         if result.get("egress_blocked"):
             payload["result"] = "blocked"
             payload["instruction"] = _egress_blocked_instruction(result)
             return payload
-        picture = _picture_markdown(result.get("screen_path"))
+        if result.get("status") == "failed":
+            payload["result"] = "blocked"
+            payload["instruction"] = "The browser could not open. Check the reported reason before retrying."
+            return payload
+        if result.get("status") == "signed_in":
+            return _finish_auth_verification(payload)
+        if payload.get("browser") == "visible":
+            payload.pop("screen_path", None)
+        picture = _picture_markdown(payload.get("screen_path"))
         if picture:
             payload["picture_markdown"] = picture
-        payload["result"] = "ready" if result.get("screen_path") else "starting"
-        payload["instruction"] = (
-            "show the user the picture at screen_path (it is usually their sign-in "
-            "QR code) and ask them to scan it; if the page in the picture offers a "
-            "phone number and an SMS code instead, that works too. The browser "
-            "keeps running in the background. Relay picture_markdown as a line of "
-            "its own so the picture renders in the chat, and keep screen_path in "
-            "case they open it directly. When they say they are done, call "
-            "envoy_auth {action:'status', action_id} and then re-read source_url "
-            "with envoy_read; never repeat a read before the status says signed_in."
-        )
+        payload["result"] = "waiting"
+        payload["instruction"] = _waiting_instruction(payload)
     elif action == "submit":
-        if not action_id:
-            raise ValueError("envoy_auth submit needs action_id")
-        phone = str(arguments.get("phone") or "").strip()
-        code = str(arguments.get("code") or "").strip()
-        if not phone and not code:
-            raise ValueError("envoy_auth submit needs phone or code")
-        queued = auth_session.submit_input(action_id, phone=phone, code=code)
-        payload.update(queued)
-        status = str(queued.get("status") or "")
-        if status == "queued":
-            payload["result"] = "waiting"
-            payload["instruction"] = (
-                "the number is on the page; wait for the SMS code to reach the user, "
-                "then call envoy_auth {action:'submit', action_id:'" + action_id
-                + "', code} with it. Do not repeat the number back to them."
-                if phone
-                else "the code was handed to the page; call envoy_auth "
-                "{action:'status', action_id:'" + action_id + "'} and check whether "
-                "it says signed_in before re-reading the source."
-            )
-        else:
-            payload["result"] = "blocked"
-            payload["instruction"] = (
-                "the sign-in session is not taking input any more; call envoy_auth "
-                "{action:'status'} to see where it stands, or open it again."
-            )
+        payload["result"] = "blocked"
+        payload["instruction"] = "Use the site's visible browser window to enter credentials."
     elif action == "status":
         if not action_id:
             from . import authflow
@@ -2703,43 +2667,31 @@ def _auth_payload(arguments: dict) -> dict:
             payload["result"] = "waiting" if pending else "ready"
             payload["instruction"] = (
                 "resume the listed action by calling envoy_auth with action:'status' "
-                "and its action_id; then re-read the source_url"
+                "and its action_id. Continue reading when it reports verified."
                 if pending
                 else "there are no pending sign-in actions"
             )
             return payload
         result = auth_session.status(action_id)
         payload.update(result)
-        signed_in = result.get("status") == "signed_in"
-        if signed_in:
-            # The sign-in happened in another process; this one may have cached
-            # the empty answer from the attempt that failed.
-            try:
-                from . import browser
-
-                browser.reset_profile_cookie_cache()
-            except Exception:  # noqa: BLE001 - a cache flush must not fail the call
-                pass
-        if result.get("egress_blocked"):
+        state = result.get("status")
+        if state == "signed_in":
+            return _finish_auth_verification(payload)
+        elif result.get("egress_blocked"):
             payload["result"] = "blocked"
             payload["instruction"] = _egress_blocked_instruction(result)
-            return payload
-        payload["result"] = "ready" if signed_in else "waiting"
-        # The phase names which half of the gate is open right now; without it a
-        # caller cannot tell "scan the code" from "type the number".
-        payload["phase"] = str(result.get("phase") or "")
-        waiting_picture = "" if signed_in else _picture_markdown(result.get("screen_path"))
-        if waiting_picture:
-            payload["picture_markdown"] = waiting_picture
-        payload["instruction"] = (
-            "the sign-in worked; the session now lives in Envoy's own profile and "
-            "every later leg uses it (page fetch, isolated browser, yt-dlp subtitle "
-            "and stream requests). Call envoy_read on source_url now; if it still "
-            "refuses, the site wants a different account or an extra step, not a "
-            "second sign-in."
-            if signed_in
-            else _waiting_instruction(result)
-        )
+        elif state not in {"starting", "waiting"}:
+            payload.pop("screen_path", None)
+            payload["result"] = "blocked"
+            payload["instruction"] = "The sign-in session ended. Open a new session if the user wants to retry."
+        else:
+            if payload.get("browser") == "visible":
+                payload.pop("screen_path", None)
+            picture = _picture_markdown(payload.get("screen_path"))
+            if picture:
+                payload["picture_markdown"] = picture
+            payload["result"] = "waiting"
+            payload["instruction"] = _waiting_instruction(payload)
     elif action == "cancel":
         if not action_id:
             raise ValueError("envoy_auth cancel needs action_id")
@@ -2757,6 +2709,7 @@ def _auth_payload(arguments: dict) -> dict:
         from .cookies import import_cookies
 
         payload.update(import_cookies(source, source_url=url))
+        payload["source_url"] = url
         payload["use_local_store"] = True
         payload["result"] = "ready"
         payload["instruction"] = (
@@ -2766,7 +2719,7 @@ def _auth_payload(arguments: dict) -> dict:
             "repeat cookie names or values back to the user."
         )
     else:
-        raise ValueError("envoy_auth action must be open, submit, status, cancel, or import")
+        raise ValueError("envoy_auth action must be open, status, cancel, or import")
     return payload
 
 

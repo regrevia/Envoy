@@ -557,15 +557,20 @@ def _run_auth_shot(args) -> int:
             file=sys.stderr,
         )
         return 2
-    lines = [
-        f"{payload.get('host') or payload.get('source_url')}: sign-in page saved as a picture",
-        f"picture: {payload.get('screen_path') or '(waiting for the first frame)'}",
-        "the person scans the QR code in that picture, or uses the phone number + SMS code on that page",
-        f"the browser stays in the background until {payload.get('timeout_seconds')}s pass",
-        f"next: envoy auth verify --action-id {payload.get('action_id')} after the person signs in",
-    ]
+    host = payload.get("host") or payload.get("source_url")
+    screen_path = payload.get("screen_path")
+    if payload.get("status") == "signed_in":
+        lines = [f"{host}: sign-in captured."]
+    elif payload.get("browser") == "visible":
+        lines = [f"{host}: finish sign-in directly in the browser window."]
+    elif screen_path:
+        lines = [f"{host}: scan the site's QR code.", f"picture: {screen_path}"]
+    else:
+        lines = [f"{host}: no QR code available. Use envoy auth open --url <link> for the login window."]
+    lines.append(f"next: envoy auth verify --action-id {payload.get('action_id')} after sign-in")
     _emit(payload, bool(getattr(args, "json", False)), lines)
-    return 0 if payload.get("screen_path") else 1
+    opened = payload.get("browser") == "visible" and payload.get("status") in {"starting", "waiting"}
+    return 0 if opened or screen_path or payload.get("status") == "signed_in" else 1
 
 
 def _run_auth_open(args) -> int:
@@ -886,13 +891,17 @@ def _run_batch(args) -> int:
             else:
                 lines = [f"批次 {payload['batch_id']} · {payload.get('status')}"]
                 if payload.get("screen_path"):
-                    lines.append(f"登录页截图 {payload['screen_path']}")
-                if payload.get("error"):
-                    lines.append(payload["error"])
+                    lines.append(f"登录二维码 {payload['screen_path']}")
+                if payload.get("error") or payload.get("reason"):
+                    lines.append(payload.get("error") or payload["reason"])
                 if payload.get("next"):
                     lines.append(payload["next"])
                 print("\n".join(lines))
-            return 0 if payload.get("status") not in {"unavailable", "failed"} else 2
+            if payload.get("status") in {"unavailable", "failed"} or (
+                args.wait and not payload.get("signed_in")
+            ):
+                return 2
+            return 0
         if args.resume:
             summary = batch_queue.run_batch(
                 args.resume,

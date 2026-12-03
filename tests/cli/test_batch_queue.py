@@ -181,7 +181,7 @@ def test_a_login_wall_pauses_the_host_and_resumes_after_login(roots):
     assert state["login"]["host"] == "walled.example.com"
     assert state["login"]["action_id"] == "auth-abc"
     assert summary["status"] == "paused"
-    assert "envoy batch login" in summary["next"]
+    assert "envoy batch --login" in summary["next"]
 
     skipped = batch.run_batch(summary["batch_id"], reader=reader)
     assert skipped["read_now"] == 0
@@ -455,3 +455,111 @@ def test_a_state_file_from_an_older_build_loads_and_gains_the_audit_fields(roots
     assert item["attempt_id"] is None
     assert item["attempts_log"] == []
     assert item["work_seconds"] == 0.0
+
+
+@pytest.mark.parametrize(("status", "login", "operation"), [
+    ("completed", None, "show"),
+    ("paused", {"host": "example.com"}, "login"),
+    ("paused", None, "resume"),
+])
+def test_batch_follow_up_command_is_accepted_by_the_cli(status, login, operation):
+    import shlex
+
+    state = {"batch_id": "batch-example", "status": status, "login": login}
+    command = batch._next_step(state)
+    args = cli._parser().parse_args(shlex.split(command)[1:])
+    assert getattr(args, operation) == state["batch_id"]
+
+
+def test_wait_for_sign_in_stops_when_the_browser_is_gone(monkeypatch):
+    monkeypatch.setattr(batch.auth_session, "status", lambda _: {"status": "not_running"})
+
+    def unexpected_sleep(*args):
+        pytest.fail("an exited sign-in worker must end the wait")
+
+    monkeypatch.setattr(batch.time, "sleep", unexpected_sleep)
+    assert batch.wait_for_sign_in("auth-ended") == "not_running"
+
+
+def test_a_source_block_does_not_open_a_sign_in_action():
+    response = _Response(
+        result="blocked",
+        errors=[_Error("challenge_required", "The site refused the source", {
+            "failure_kind": "source_blocked",
+        })],
+    )
+    assert not batch.needs_login(response)
+    summary = batch.run_batch(urls=["https://example.com/post"], reader=lambda _: response)
+    assert summary["login"] is None
+    assert batch.load_batch(summary["batch_id"])["items"][0]["status"] == "blocked"
+
+
+def test_batch_login_does_not_retry_other_sites_waiting_to_sign_in(monkeypatch):
+    first = "https://one.example.com/article"
+    other = "https://two.example.com/article"
+    summary = batch.run_batch(
+        urls=[first, other], reader=lambda _: _login_response(), max_work_seconds=60,
+    )
+    monkeypatch.setattr(batch, "open_login_handoff", lambda *args, **kwargs: {
+        "status": "signed_in", "action_id": "auth-test",
+    })
+    monkeypatch.setattr(batch, "wait_for_sign_in", lambda *args: "signed_in")
+    reads = []
+
+    def reader(request):
+        reads.append(request.source.url)
+        return _Response(material_id="mat-ready")
+
+    result = batch.login_batch(summary["batch_id"], wait=True, reader=reader)
+    assert reads == [first]
+    assert result["resumed"]["status"] == "paused"
+    assert "--login" in result["next"]
+    assert result["resumed"]["needs_login"][0]["url"] == other
+
+
+def test_concurrent_batches_wait_for_a_sites_first_read_without_blocking_other_sites():
+    import threading
+
+    first = "https://wall.example.com/01"
+    second = "https://wall.example.com/02"
+    other = "https://open.example.com/01"
+    first_and_other = threading.Barrier(2)
+    reads = []
+
+    def reader(request):
+        url = request.source.url
+        reads.append(url)
+        if url in {first, other}:
+            first_and_other.wait(timeout=5)
+        if url == first:
+            return _login_response()
+        return _Response(material_id="mat-ready")
+
+    summary = batch.run_batch(
+        urls=[first, second, other], reader=reader, concurrency=3, max_work_seconds=30,
+    )
+    assert set(reads) == {first, other}
+    assert summary["read_now"] == 2
+    assert summary["completed"] == 1
+    assert summary["needs_login"][0]["url"] == first
+
+
+def test_plain_resume_keeps_all_previously_paused_sites_on_hold():
+    links = [
+        "https://first.example.com/01",
+        "https://first.example.com/02",
+        "https://second.example.com/01",
+        "https://second.example.com/02",
+    ]
+    summary = batch.run_batch(
+        urls=links, reader=lambda _: _login_response(), max_work_seconds=60,
+    )
+    reads = []
+
+    def reader(request):
+        reads.append(request.source.url)
+        return _login_response()
+
+    resumed = batch.run_batch(summary["batch_id"], reader=reader, concurrency=2)
+    assert reads == []
+    assert resumed["read_now"] == 0

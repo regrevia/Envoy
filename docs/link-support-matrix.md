@@ -9,8 +9,8 @@ so a share URL keeps the verdict of its share family.
 
 | Host / link | Verdict | What the host agent should do |
 | --- | --- | --- |
-| `youtube.com/watch`, `youtu.be/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
-| `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Platform support is claimed, not a promise that this machine reaches the network. |
+| `youtube.com/watch`, `m.youtube.com/watch`, `youtu.be/<id>`, `youtube.com/live/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
+| `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Short links resolve to the video when available. A page that explicitly says it is unavailable in your area is reported as a source restriction. |
 | `instagram.com/p/`, `/reel/`, `/tv/` | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
 | `x.com`, `twitter.com` single post (`/<user>/status/<id>`) | `supported` | Call `envoy_read`. The post text comes from X's own oEmbed endpoint, unauthenticated; a post that is not public reports `source_unavailable`. |
 | `x.com`, `twitter.com` profile, list or search | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
@@ -30,8 +30,8 @@ so a share URL keeps the verdict of its share family.
 | 微博短链 | `https://t.cn/A6xxxxxx` | `generic` | `platform_page` | 隔离浏览器跟随重定向 |
 | 微博视频 | `https://weibo.com/tv/show/<id>` | `generic` | `video_page` | 先走媒体抽取，失败再回退页面读取 |
 | 微博博文 | `https://weibo.com/<uid>/<mid>` | `generic` | `platform_page` | 隔离浏览器读取正文 |
-| TikTok 短链 | `https://vm.tiktok.com/xxxxxx/` | `generic` | `platform_page` | 隔离浏览器跟随重定向 |
-| TikTok 视频 | `https://www.tiktok.com/@user/video/<id>` | `generic` | `video_page` | 先走媒体抽取，失败再回退页面读取 |
+| TikTok 短链 | `vm.tiktok.com/<token>`、`vt.tiktok.com/<token>`、`www.tiktok.com/t/<token>` | `generic` | `platform_page` → `video_page` | 安全解析站内重定向后走媒体读取 |
+| TikTok 视频 | `https://www.tiktok.com/@user/video/<id>` | `generic` | `video_page` | 先走媒体抽取。明确的地区限制按来源不可用报告 |
 | 快手短链 | `https://k.kuaishou.com/short-video/<id>` | `generic` | `platform_page` | 隔离浏览器跟随重定向 |
 | 快手视频 | `https://www.kuaishou.com/short-video/<id>` | `video_page` | `video_page` | 媒体抽取优先，失败回退页面读取 |
 | 微信视频号 | `https://channels.weixin.qq.com/web/pages/feed?feedId=…` | `generic` | `platform_page` | 隔离浏览器读取；登录限制按需转交人类 |

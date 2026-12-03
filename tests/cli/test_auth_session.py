@@ -85,7 +85,7 @@ def test_start_reports_the_first_screenshot_as_a_picture(tmp_path, monkeypatch):
         shot.write_bytes(b"\x89PNG\r\n\x1a\n")
         shot_holder["shot"] = shot
         (work / "session.json").write_text(
-            json.dumps({"status": "waiting", "pid": os.getpid(), "screenshot": str(shot)}),
+            json.dumps({"status": "waiting", "pid": os.getpid(), "screenshot": str(shot), "qr_only": True}),
             encoding="utf-8",
         )
 
@@ -119,20 +119,31 @@ def test_auth_payload_open_names_the_picture_and_the_next_step(monkeypatch):
     payload = mcp._auth_payload(
         {"action": "open", "url": "https://zhuanlan.zhihu.com/p/123"}
     )
-    assert payload["result"] == "ready"
+    assert payload["result"] == "waiting"
     assert payload["screen_path"] == "/tmp/sign-in.png"
     assert "envoy_auth" in payload["instruction"]
-    assert "envoy_read" in payload["instruction"]
+    assert "visible:true" in payload["instruction"]
 
 def test_auth_payload_status_says_which_call_comes_next(monkeypatch):
+    from envoy_cli import auth_window
+
+    url = "https://example.com/article"
+    action_id = authflow.create_auth_action(url)["action_id"]
+    auth_session._write_state(action_id, {"status": "signed_in"})
     monkeypatch.setattr(
-        mcp.auth_session,
-        "status",
-        lambda action_id: {"action_id": action_id, "status": "signed_in"},
+        auth_window, "verify_source",
+        lambda source_url: {"page_access": source_url == url, "headless_reusable": True},
     )
-    payload = mcp._auth_payload({"action": "status", "action_id": "auth-abc"})
+    payload = mcp._auth_payload({"action": "status", "action_id": action_id})
     assert payload["result"] == "ready"
+    assert payload["status"] == "verified"
     assert "envoy_read" in payload["instruction"]
+
+    def unexpected_recheck(*args):
+        pytest.fail("status must reuse the action's verification")
+
+    monkeypatch.setattr(auth_window, "verify_source", unexpected_recheck)
+    assert mcp._auth_payload({"action": "status", "action_id": action_id})["status"] == "verified"
 
     monkeypatch.setattr(
         mcp.auth_session,
@@ -186,15 +197,12 @@ def test_envoy_auth_is_in_the_core_toolset_and_asks_nothing_new_of_a_host():
     schema = next(tool["inputSchema"] for tool in mcp.TOOLS if tool["name"] == "envoy_auth")
     assert schema["properties"]["action"]["enum"] == [
         "open",
-        "submit",
         "status",
         "cancel",
         "import",
     ]
-    # A phone number and an SMS code are the two fields the human can hand over
-    # instead of scanning; both are plain strings so a host rejects nothing new.
-    assert schema["properties"]["phone"]["type"] == ["string", "null"]
-    assert schema["properties"]["code"]["type"] == ["string", "null"]
+    assert "phone" not in schema["properties"]
+    assert "code" not in schema["properties"]
 
 
 def test_auth_payload_hands_the_model_a_line_that_renders_the_picture(monkeypatch, tmp_path):
@@ -267,44 +275,7 @@ def test_auth_payload_open_stops_at_the_network_verdict(monkeypatch):
     assert "different network egress" in payload["instruction"]
     assert "scan" in payload["instruction"]
 
-class _TypedPage:
-    """Enough of a page for the field-filling path: one phone box, one button."""
-
-    def __init__(self, selectors=("input[type=tel]",)):
-        self.selectors = selectors
-        self.typed: list[str] = []
-        self.clicked: list[str] = []
-
-    def locator(self, selector):
-        page = self
-
-        class _Locator:
-            def __init__(self, matched: bool):
-                self._matched = matched
-
-            @property
-            def first(self):
-                return self
-
-            def count(self):
-                return 1 if self._matched else 0
-
-            def click(self, **_kwargs):
-                page.clicked.append(selector)
-
-            def fill(self, value, **_kwargs):
-                return None
-
-            def type(self, value, **_kwargs):
-                page.typed.append(value)
-
-        return _Locator(selector in page.selectors)
-
-    def get_by_role(self, _role, name=None, **_kwargs):
-        return self.locator(f"button:{name}")
-
-
-def _fake_qr_browser(monkeypatch, tmp_path, *, cookies):
+def _fake_qr_browser(monkeypatch, tmp_path, *, cookies, qr=None):
     """A Playwright stand-in: one page that stays on the site's gate."""
 
     added: list[list[dict]] = []
@@ -322,8 +293,11 @@ def _fake_qr_browser(monkeypatch, tmp_path, *, cookies):
         def inner_text(self, *a, **k):
             return "扫码登录 请使用知乎App扫描二维码"
 
-        def screenshot(self, path=None, **k):
-            Path(path).write_bytes(b"\x89PNG\r\n\x1a\n")
+        def screenshot(self, **kwargs):
+            pytest.fail("never capture the entire sign-in page")
+
+        def locator(self, selector):
+            return types.SimpleNamespace(first=qr)
 
     class _Context:
         pages = [_Page()]
@@ -425,7 +399,7 @@ def test_a_profile_held_by_another_browser_fails_without_claiming_a_sign_in(tmp_
     assert auth_session.read_state("auth-busy").get("screenshot") in (None, "")
 
 
-def test_auth_shot_tells_the_person_both_ways_past_the_wall(monkeypatch, capsys):
+def test_auth_shot_reports_a_qr_code_or_browser_error(monkeypatch, capsys):
     args = types.SimpleNamespace(
         url="https://zhuanlan.zhihu.com/p/1",
         action_id=None,
@@ -448,7 +422,7 @@ def test_auth_shot_tells_the_person_both_ways_past_the_wall(monkeypatch, capsys)
     )
     assert cli._run_auth_shot(args) == 0
     printed = capsys.readouterr().out
-    assert "QR code" in printed and "SMS code" in printed
+    assert "QR code" in printed and "SMS code" not in printed
 
     monkeypatch.setattr(
         auth_session,
@@ -482,134 +456,10 @@ def test_auth_payload_open_offers_the_phone_form_as_well_as_the_code(monkeypatch
     assert "picture_markdown" in payload["instruction"]
 
 
-def test_a_queued_phone_number_reaches_the_open_page_once(monkeypatch, tmp_path):
-    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
-    action = authflow.create_auth_action(
-        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
-    )
-    action_id = str(action["action_id"])
-    auth_session._write_state(action_id, {"status": "waiting", "pid": 4242})
-    monkeypatch.setattr(auth_session, "_pid_alive", lambda pid: True)
-
-    queued = auth_session.submit_input(action_id, phone="13800000000")
-    assert queued["status"] == "queued"
-    assert auth_session.read_input(action_id)["phone"] == "13800000000"
-
-    page = _TypedPage()
-    assert auth_session._apply_pending_input(page, action_id) == "phone_filled"
-    assert page.typed == ["13800000000"]
-    # A second poll must not type the same number again.
-    assert auth_session._apply_pending_input(page, action_id) == ""
-
-
-def test_a_sign_in_that_already_ended_takes_no_more_input(monkeypatch, tmp_path):
-    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
-    action = authflow.create_auth_action(
-        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
-    )
-    action_id = str(action["action_id"])
-    auth_session._write_state(action_id, {"status": "signed_in", "pid": None})
-    result = auth_session.submit_input(action_id, code="123456")
-    assert result["status"] == "signed_in"
-    assert auth_session.read_input(action_id) == {}
-
-
 def test_the_gate_phase_says_which_half_the_page_is_waiting_on():
     assert auth_session._gate_phase("登录", "请使用App扫码登录") == "waiting_for_scan"
     assert auth_session._gate_phase("登录", "请输入手机号，点击获取验证码") == "waiting_for_code"
     assert auth_session._gate_phase("某篇文章", "这是一篇文章的开头，往下还有两千字") == ""
-
-
-def test_the_waiting_instruction_asks_only_for_the_code_once_the_number_is_in():
-    # Phase "waiting_for_code" now means the number already reached the page, so
-    # asking for it again makes the caller collect it twice.
-    said = mcp._waiting_instruction({"phase": "waiting_for_code", "action_id": "auth-1"})
-    assert "code" in said
-    assert "action_id:'auth-1'" in said
-    assert "do not ask for the number again" in said.lower()
-    assert "do not repeat" in said.lower()
-
-
-def test_the_waiting_instruction_offers_the_number_while_the_scan_is_open():
-    said = mcp._waiting_instruction({"phase": "waiting_for_scan", "action_id": "auth-1"})
-    assert "phone" in said
-    assert "action_id:'auth-1'" in said
-
-
-def test_a_press_moves_the_pointer_there_first_and_never_the_centre():
-    """A click with no pointer motion is the cheapest bot signal a form scores."""
-
-    moves: list[tuple[float, float, int]] = []
-    pressed: list[str] = []
-
-    class _Page:
-        def __init__(self):
-            self.mouse = self
-
-        def move(self, x, y, steps=1):
-            moves.append((x, y, steps))
-
-        def wait_for_timeout(self, _ms):
-            return None
-
-    class _Target:
-        page = _Page()
-
-        def bounding_box(self):
-            return {"x": 100.0, "y": 200.0, "width": 80.0, "height": 40.0}
-
-        def click(self, timeout=0):
-            pressed.append("click")
-
-    assert auth_session._human_click(_Target()) is True
-    assert pressed == ["click"]
-    assert len(moves) == 1
-    x, y, steps = moves[0]
-    assert 100.0 < x < 180.0 and 200.0 < y < 240.0
-    # Off-centre on purpose: 140.0 / 220.0 is the middle of that box.
-    assert x != 140.0 or y != 220.0
-    assert steps >= 8
-
-
-def test_a_target_that_reports_no_box_is_still_pressed():
-    pressed: list[str] = []
-
-    class _Target:
-        def bounding_box(self):
-            raise RuntimeError("not attached")
-
-        def click(self, timeout=0):
-            pressed.append("click")
-
-    assert auth_session._human_click(_Target()) is True
-    assert pressed == ["click"]
-
-
-def test_a_pasted_number_loses_what_the_form_cannot_use():
-    # People paste numbers with spaces, full-width digits and a country code.
-    assert auth_session._clean_phone(" 138 0000 0000 ") == "13800000000"
-    assert auth_session._clean_phone("\uff0b\uff18\uff16 13800000000") == "+8613800000000"
-    assert auth_session._clean_phone("138-0000-0000") == "13800000000"
-    assert auth_session._clean_phone("   ") == ""
-
-
-def test_a_pasted_sms_code_keeps_only_its_digits():
-    assert auth_session._clean_code(" 123 456 ") == "123456"
-    assert auth_session._clean_code("\uff11\uff12\uff13\uff14\uff15\uff16") == "123456"
-    assert auth_session._clean_code("") == ""
-
-
-def test_a_blank_number_queues_nothing_at_all(monkeypatch, tmp_path):
-    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
-    action = authflow.create_auth_action(
-        "https://www.zhihu.com/signin", purpose="read_source", reason="needs_user_action"
-    )
-    action_id = str(action["action_id"])
-    auth_session._write_state(action_id, {"status": "waiting", "pid": 4242})
-
-    result = auth_session.submit_input(action_id, phone="   ")
-    assert result["status"] == "rejected"
-    assert auth_session.read_input(action_id) == {}
 
 
 def test_the_worker_runs_the_same_code_the_caller_imported(monkeypatch, tmp_path):
@@ -627,36 +477,340 @@ def test_the_worker_runs_the_same_code_the_caller_imported(monkeypatch, tmp_path
 
 
 
-def test_a_page_that_carries_both_halves_reports_the_half_still_open(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setenv("ENVOY_ACTIONS_DIR", str(tmp_path / "actions"))
-    action_id = "auth-bothhalves0001"
-    auth_session._write_state(
-        action_id,
-        {
-            "status": "waiting",
-            "phase": "waiting_for_scan",
-            "pid": os.getpid(),
-            "updated_at": time.time(),
-        },
+def test_visible_sign_in_is_default_and_never_returns_a_picture(monkeypatch):
+    def start(url, **kwargs):
+        assert kwargs["visible"] is True
+        return {"status": "waiting", "browser": "visible", "screen_path": "/tmp/old.png"}
+
+    monkeypatch.setattr(auth_session, "start", start)
+    payload = mcp._auth_payload({"action": "open", "url": "https://example.com/article"})
+    assert not payload.get("screen_path")
+    assert "browser window" in payload["instruction"]
+
+
+def test_old_submit_call_does_not_forward_secrets():
+    payload = mcp._auth_payload({"action": "submit", "action_id": "auth-old", "code": "123456"})
+    assert payload["result"] == "blocked"
+    assert "123456" not in str(payload)
+    assert not (auth_session._session_dir("auth-old") / "input.json").exists()
+
+
+def test_a_visible_worker_does_not_write_a_login_picture(tmp_path, monkeypatch):
+    _fake_qr_browser(monkeypatch, tmp_path, cookies=[])
+    monkeypatch.setattr(auth_session, "_looks_like_gate", lambda *args: True)
+    ticks = iter([0, 0, 31])
+    monkeypatch.setattr(auth_session.time, "monotonic", lambda: next(ticks, 31))
+    monkeypatch.setattr(auth_session.time, "sleep", lambda *_: None)
+    work = auth_session._session_dir("auth-visible")
+    assert auth_session._worker("https://www.zhihu.com/signin", "auth-visible", work, 30, True) == 0
+    assert not (work / "sign-in.png").exists()
+
+
+def test_mcp_checks_original_link_before_reporting_verified(monkeypatch):
+    from envoy_cli import auth_window
+
+    url = "https://example.com/article"
+    action = authflow.create_auth_action(url)
+    action_id = action["action_id"]
+    auth_session._write_state(action_id, {"status": "signed_in"})
+    checks = []
+
+    def verify(source_url):
+        checks.append(source_url)
+        return {"page_access": False, "headless_reusable": False, "reason": "still_behind_login"}
+
+    monkeypatch.setattr(auth_window, "verify_source", verify)
+    payload = mcp._auth_payload({"action": "status", "action_id": action_id})
+    assert checks == [url]
+    assert payload["result"] == "blocked"
+    assert payload["verification"]["reason"] == "still_behind_login"
+    assert authflow.load_auth_action(action_id)["status"] == "failed"
+
+
+def test_background_worker_publishes_only_a_qr_crop_and_deletes_it_on_exit(tmp_path, monkeypatch):
+    from envoy_cli import auth_window
+
+    captures = []
+
+    def capture_qr(*, path, timeout):
+        captures.append(path)
+        Path(path).write_bytes(b"qr crop")
+
+    qr = types.SimpleNamespace(is_visible=lambda: True, screenshot=capture_qr)
+    _fake_qr_browser(monkeypatch, tmp_path, cookies=[], qr=qr)
+    action_id = authflow.create_auth_action("https://www.zhihu.com/signin")["action_id"]
+    work = auth_session._session_dir(action_id)
+    shot = work / "sign-in.png"
+    ticks = iter([0, 0, 31])
+    monkeypatch.setattr(auth_session.time, "monotonic", lambda: next(ticks, 31))
+
+    def assert_live_crop(_seconds):
+        assert auth_session.status(action_id)["screen_path"] == str(shot)
+        assert shot.read_bytes() == b"qr crop"
+
+    monkeypatch.setattr(auth_session.time, "sleep", assert_live_crop)
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(auth_window, "_lease", lambda _: nullcontext())
+    assert auth_session._worker("https://www.zhihu.com/signin", action_id, work, 30, False) == 0
+    assert len(captures) == 1
+    assert not shot.exists()
+
+
+def test_verify_rejects_a_login_route_even_when_it_loads_content(monkeypatch):
+    from envoy_cli import auth_window, browser
+
+    page = browser.BrowserPage(
+        url="https://example.com/login", title="Welcome", text="Choose an account",
+        html="", media_urls=("https://example.com/promo.mp4",),
     )
-    # Nothing typed yet: the page's own reading stands.
-    assert auth_session.status(action_id)["phase"] == "waiting_for_scan"
+    monkeypatch.setattr(browser, "read_page", lambda *args, **kwargs: page)
+    result = auth_window.verify_source("https://example.com/article")
+    assert result["headless_reusable"] is False
+    assert result["reason"] == "still_behind_login"
 
-    # The number went in and the code is still missing; the scan block staying in
-    # the DOM must not keep hiding that.
-    queued_phone = auth_session.submit_input(action_id, phone="13800000000")
-    # The receipt for the number must not repeat the page's stale "scan" reading:
-    # a caller that trusts it asks for the number a second time.
-    assert queued_phone["phase"] == "waiting_for_code"
-    path = auth_session._input_path(action_id)
-    queued = json.loads(path.read_text(encoding="utf-8"))
-    queued["phone_applied_at"] = time.time()
-    path.write_text(json.dumps(queued, ensure_ascii=False), encoding="utf-8")
-    assert auth_session.status(action_id)["phase"] == "waiting_for_code"
 
-    # The code landed too, so no half is open for the human any more.
-    queued["code_applied_at"] = time.time()
-    path.write_text(json.dumps(queued, ensure_ascii=False), encoding="utf-8")
-    assert auth_session.status(action_id)["phase"] == "waiting_for_scan"
+@pytest.mark.parametrize(("url", "sign_in"), [
+    ("https://youtu.be/iG9CE55wbtY", "https://www.youtube.com/signin"),
+    ("https://m.youtube.com/watch?v=iG9CE55wbtY", "https://www.youtube.com/signin"),
+    ("https://vt.tiktok.com/ZMexample/", "https://www.tiktok.com/login"),
+    ("https://www.tiktok.com/@scout2015/video/6718335390845095173", "https://www.tiktok.com/login"),
+    ("https://tiktok.com.example.org/video/1", "https://tiktok.com.example.org/video/1"),
+])
+def test_video_login_uses_the_platforms_own_sign_in_entry(url, sign_in):
+    assert auth_session._login_url(url) == sign_in
+
+
+def test_youtube_google_account_redirect_is_still_a_login_gate():
+    from envoy_cli import browser
+
+    url = "https://accounts.google.com/v3/signin/identifier"
+    assert browser._looks_like_login_route(url)
+    assert not browser._looks_like_login_route("https://accounts.google.com.example.org/v3/signin/identifier")
+
+
+def test_unknown_sign_in_action_cannot_start_an_empty_browser(monkeypatch):
+    def unexpected_spawn(*args, **kwargs):
+        pytest.fail("a missing auth action must not launch a browser")
+
+    monkeypatch.setattr(auth_session.subprocess, "Popen", unexpected_spawn)
+    with pytest.raises(ValueError, match="action"):
+        auth_session.start("", action_id="auth-missing")
+
+
+def test_invalid_sign_in_action_cannot_reach_process_control(monkeypatch):
+    def unexpected_stop(*args, **kwargs):
+        pytest.fail("an invalid ID must not reach process control")
+
+    monkeypatch.setattr(auth_session.process_control, "stop_process", unexpected_stop)
+    with pytest.raises(ValueError, match="action"):
+        auth_session.stop("invalid action")
+
+
+def test_open_reuses_a_finished_sign_in_until_the_link_is_verified(monkeypatch):
+    action = authflow.create_auth_action("https://example.com/article")
+    action_id = action["action_id"]
+    auth_session._write_state(action_id, {"status": "signed_in", "visible": True})
+
+    def unexpected_spawn(*args, **kwargs):
+        pytest.fail("an already captured session must proceed to verification")
+
+    monkeypatch.setattr(auth_session.subprocess, "Popen", unexpected_spawn)
+    assert auth_session.start("", action_id=action_id, visible=True)["status"] == "signed_in"
+
+
+def test_blocked_read_reuses_its_action_and_waits_for_verification():
+    from envoy_cli import reader
+
+    action = reader._login_user_action("https://example.com/article")
+    hint = mcp._action_text(action)
+    assert action["action_id"] in hint
+    assert "verified" in hint
+    assert "signed_in" not in hint
+    assert "browser window" in hint
+
+
+def test_verification_preserves_a_regional_refusal(monkeypatch):
+    from envoy_cli import auth_window, browser
+
+    def refused(*args, **kwargs):
+        raise browser.BrowserRegionUnavailable(
+            "Unavailable in your area", failure_kind="source_blocked",
+            page_kind="region_unavailable", final_url="https://www.tiktok.com/@example/video/123",
+        )
+
+    monkeypatch.setattr(browser, "read_page", refused)
+    result = auth_window.verify_source("https://www.tiktok.com/@example/video/123")
+    assert result["reason"] == "region_unavailable"
+    assert result["failure_kind"] == "source_blocked"
+    assert not result.get("egress_blocked")
+
+
+def test_an_empty_verification_page_does_not_invent_an_http_status(monkeypatch):
+    from envoy_cli import auth_window, browser
+
+    url = "https://example.com/article"
+    monkeypatch.setattr(
+        browser, "read_page", lambda *a, **k: browser.BrowserPage(
+            url=url, title="Example", text="", html="",
+        ),
+    )
+    result = auth_window.verify_source(url)
+    assert result["reason"] == "empty_content"
+    assert "http_status" not in result
+    assert not result["headless_reusable"]
+
+
+@pytest.mark.parametrize(("original", "landing", "reason"), [
+    ("https://example.com/article", "https://www.example.com/", "redirected_to_homepage"),
+    ("https://youtu.be/iG9CE55wbtY", "https://www.youtube.com/watch?v=iG9CE55wbtY", "readable"),
+    ("https://example.com/", "https://www.example.com/", "readable"),
+])
+def test_verify_distinguishes_a_homepage_redirect_from_a_canonical_redirect(
+    monkeypatch, original, landing, reason,
+):
+    from envoy_cli import auth_window, browser
+
+    monkeypatch.setattr(
+        browser, "read_page", lambda *a, **k: browser.BrowserPage(
+            url=landing, title="Welcome", text="Visible text", html="",
+        ),
+    )
+    result = auth_window.verify_source(original)
+    assert result["reason"] == reason
+    assert result["headless_reusable"] is (reason == "readable")
+
+
+def test_visible_auth_shot_succeeds_without_an_image(monkeypatch, capsys):
+    monkeypatch.setattr(auth_session, "start", lambda *a, **k: {
+        "browser": "visible", "status": "waiting", "screen_path": "", "action_id": "auth-test",
+    })
+    assert cli.main(["auth", "shot", "--url", "https://example.com/article", "--visible"]) == 0
+    assert "browser window" in capsys.readouterr().out
+
+
+def test_open_verifies_a_sign_in_already_completed_during_launch(monkeypatch):
+    from envoy_cli import auth_window
+
+    url = "https://example.com/article"
+    action_id = authflow.create_auth_action(url)["action_id"]
+    monkeypatch.setattr(auth_session, "start", lambda *a, **k: {
+        "status": "signed_in", "source_url": url, "action_id": action_id,
+    })
+    monkeypatch.setattr(auth_window, "verify_source", lambda source: {
+        "page_access": source == url, "headless_reusable": True,
+    })
+    payload = mcp._auth_payload({"action": "open", "action_id": action_id})
+    assert payload["status"] == "verified"
+    assert authflow.load_auth_action(action_id)["status"] == "ok"
+
+
+@pytest.mark.parametrize("during_lease", [False, True])
+def test_verification_timeout_is_a_structured_failure(monkeypatch, during_lease):
+    from envoy_cli import auth_window, browser
+
+    def timed_out(*args, **kwargs):
+        raise TimeoutError("browser profile busy")
+
+    if during_lease:
+        monkeypatch.setattr(auth_window, "_lease", timed_out)
+    else:
+        monkeypatch.setattr(browser, "read_page", timed_out)
+    result = auth_window.verify_source("https://example.com/article")
+    assert result["reason"] == "verification_timeout"
+    assert result["headless_reusable"] is False
+
+
+def test_opening_visible_replaces_an_active_background_login(monkeypatch):
+    url = "https://example.com/article"
+    action_id = authflow.create_auth_action(url)["action_id"]
+    auth_session._write_state(action_id, {
+        "status": "waiting", "visible": False, "phase": "waiting_for_scan", "pid": 4242,
+    })
+    monkeypatch.setattr(auth_session, "_pid_alive", lambda pid: pid == 4242)
+    stopped = []
+    monkeypatch.setattr(auth_session.process_control, "stop_process", lambda pid: stopped.append(pid) or True)
+
+    def spawn(argv, **kwargs):
+        assert "--visible" in argv
+        auth_session._write_state(action_id, {"status": "waiting", "visible": True, "pid": 4343})
+
+    monkeypatch.setattr(auth_session.subprocess, "Popen", spawn)
+    result = auth_session.start("", action_id=action_id, visible=True)
+    assert result["browser"] == "visible"
+    assert stopped == [4242]
+
+
+def test_background_open_returns_promptly_for_a_code_only_page(monkeypatch):
+    def spawn(argv, **kwargs):
+        action_id = argv[argv.index("--action-id") + 1]
+        auth_session._write_state(action_id, {
+            "status": "waiting", "visible": False, "phase": "waiting_for_code",
+        })
+
+    def unexpected_sleep(*args):
+        pytest.fail("a code-only page cannot produce a QR screenshot")
+
+    monkeypatch.setattr(auth_session.subprocess, "Popen", spawn)
+    monkeypatch.setattr(auth_session.time, "sleep", unexpected_sleep)
+    result = auth_session.start("https://example.com/login", visible=False)
+    assert not result["screen_path"]
+    assert result["phase"] == "waiting_for_code"
+
+
+def test_youtube_short_link_marks_the_video_cookie_scope():
+    authflow.mark_profile_session("youtu.be")
+    assert authflow.profile_session_known("www.youtube.com")
+    assert not authflow.profile_session_known("accounts.google.com")
+
+
+def test_a_youtube_share_login_persists_only_the_video_hosts_cookies(tmp_path, monkeypatch):
+    from envoy_cli import auth_window
+
+    cookies = [
+        {"name": "video_session", "value": "synthetic", "domain": ".youtube.com"},
+        {"name": "account_session", "value": "synthetic", "domain": ".google.com"},
+    ]
+    _, added = _fake_qr_browser(monkeypatch, tmp_path, cookies=cookies)
+    monkeypatch.setattr(auth_window, "_has_sign_in_cookie", lambda context, host: host == "www.youtube.com")
+    url = "https://youtu.be/iG9CE55wbtY"
+    action_id = authflow.create_auth_action(url)["action_id"]
+    work = auth_session._session_dir(action_id)
+    assert auth_session._worker(url, action_id, work, 30, True) == 0
+    assert [cookie["domain"] for cookie in added[0]] == [".youtube.com"]
+    assert authflow.profile_session_known("www.youtube.com")
+
+
+def test_verification_preserves_the_browser_login_challenge(monkeypatch):
+    from envoy_cli import auth_window, browser
+
+    landing = "https://example.com/login"
+
+    def challenge(*args, **kwargs):
+        raise browser.BrowserChallengeRequired(
+            "The page asks for sign-in", final_url=landing,
+            page_kind="login_page", failure_kind="login_required",
+        )
+
+    monkeypatch.setattr(browser, "read_page", challenge)
+    result = auth_window.verify_source("https://example.com/article")
+    assert result["reason"] == "still_behind_login"
+    assert result["final_url"] == landing
+    assert result["headless_reusable"] is False
+
+
+def test_open_timeout_can_retry_verification_without_reopening_the_browser(monkeypatch):
+    from envoy_cli import auth_window
+
+    url = "https://example.com/article"
+    action_id = authflow.create_auth_action(url)["action_id"]
+    auth_session._write_state(action_id, {"status": "signed_in"})
+    results = iter([
+        {"page_access": False, "headless_reusable": False, "reason": "verification_timeout"},
+        {"page_access": True, "headless_reusable": True, "reason": "readable"},
+    ])
+    monkeypatch.setattr(auth_window, "verify_source", lambda _: next(results))
+    first = mcp._auth_payload({"action": "open", "action_id": action_id})
+    assert first["status"] == "verification_failed"
+    second = mcp._auth_payload({"action": "status", "action_id": action_id})
+    assert second["status"] == "verified"

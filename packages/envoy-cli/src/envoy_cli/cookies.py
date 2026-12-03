@@ -664,8 +664,7 @@ def _save_cookies(source: str, domains: list[str], cookies: list[dict]) -> dict:
     if not cookies:
         raise CookieImportError(
             f"{source} holds no cookie for {' or '.join(domains)}; ask the user to sign "
-            f"in to that site in {source}, in their own terminal with visible browser "
-            f"mode enabled"
+            f"in to that site directly in their {source} browser and retry the import"
         )
     target = cookie_store_path()
     payload = {
@@ -757,15 +756,16 @@ def yt_dlp_cookie_file(url: str) -> str | None:
     # The in-chat sign-in writes into Envoy's own profile, not into the imported
     # store; the media legs never pass through that browser, so without this
     # second source a video that the user just signed in for would still fail
-    # with "Fresh cookies are needed". Only the requested host's rows are added.
+    # with "Fresh cookies are needed". A YouTube share link reads cookies scoped to the video host.
     from . import authflow, features
 
-    if features.sign_in_enabled() and authflow.profile_session_known(host):
+    profile_host = authflow.session_cookie_host(host)
+    if features.sign_in_enabled() and authflow.profile_session_known(profile_host):
         try:
             from .browser import profile_cookie_rows
 
             seen = {(str(row.get("domain") or ""), str(row.get("name") or "")) for row in rows}
-            for item in profile_cookie_rows(host):
+            for item in profile_cookie_rows(profile_host):
                 key = (str(item.get("domain") or ""), str(item.get("name") or ""))
                 if not item.get("name") or key in seen:
                     continue

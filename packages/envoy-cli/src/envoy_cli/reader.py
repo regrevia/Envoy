@@ -1825,8 +1825,15 @@ def _screenshot_resource(
 
 
 def _browser_read_failure_code(error) -> ErrorCode:
-    from .browser import BrowserChallengeRequired, BrowserReadError, BrowserRuntimeUnavailable
+    from .browser import (
+        BrowserChallengeRequired,
+        BrowserReadError,
+        BrowserRegionUnavailable,
+        BrowserRuntimeUnavailable,
+    )
 
+    if isinstance(error, BrowserRegionUnavailable):
+        return ErrorCode.SOURCE_UNAVAILABLE
     if isinstance(error, BrowserRuntimeUnavailable):
         # A missing browser binary or runtime is a capability gap, not a page
         # that demanded credentials; doctor and the model can act on that.
@@ -1953,7 +1960,7 @@ def _is_single_video_path(value: str) -> bool:
 # through to the rendered page: comments and recommendations came back, the video
 # never did. One hop through the redirect turns it into the `/video/<id>` page the
 # existing media route already handles.
-_SHORT_VIDEO_LINK_HOSTS = frozenset({"v.douyin.com"})
+_SHORT_TIKTOK_VIDEO_HOSTS = frozenset({"vm.tiktok.com", "vt.tiktok.com"})
 _SHORT_VIDEO_LINK_HOPS = 4
 _SHORT_VIDEO_LINK_SECONDS = 8.0
 
@@ -1969,7 +1976,13 @@ def _resolve_short_video_url(
     link so a broken redirect still gets a normal page read.
     """
 
-    if (urlparse(source_url).hostname or "").lower() not in _SHORT_VIDEO_LINK_HOSTS:
+    source = urlparse(source_url)
+    host = (source.hostname or "").lower()
+    tiktok = host in _SHORT_TIKTOK_VIDEO_HOSTS or (
+        host in {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
+        and bool(re.fullmatch(r"/t/[A-Za-z0-9_-]+/?", source.path))
+    )
+    if host != "v.douyin.com" and not tiktok:
         return source_url
     dns_cache = dns_cache if dns_cache is not None else {}
     headers = {"User-Agent": "Envoy/0.1 (+https://github.com/regrevia/Envoy)"}
@@ -1992,7 +2005,17 @@ def _resolve_short_video_url(
                         if not location:
                             return source_url
                     current = urljoin(current, location)
-                if not _url_is_video_page(current):
+                    target = urlparse(current)
+                    if tiktok and target.hostname not in {
+                        "tiktok.com", "www.tiktok.com", "m.tiktok.com",
+                        *_SHORT_TIKTOK_VIDEO_HOSTS,
+                    }:
+                        return source_url
+                is_video = (
+                    classify_public_url(current) == "video_page"
+                    if tiktok else _url_is_video_page(current)
+                )
+                if not is_video or not _is_public_http_url(current, dns_cache):
                     return source_url
                 parts = urlparse(current)
                 if re.fullmatch(r"/video/[^/]+", parts.path):
@@ -11395,9 +11418,14 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             page_access_refused = (
                 not subtitle_login_required and _looks_like_page_access_failure(message)
             )
+            source_host = urlparse(source_url).hostname or ""
+            tiktok_response_unrecognized = (
+                (source_host == "tiktok.com" or source_host.endswith(".tiktok.com"))
+                and "unexpected response from webpage request" in message.lower()
+            )
             browser_snapshot = None
             browser_snapshot_for_video = False
-            if page_access_refused:
+            if page_access_refused or tiktok_response_unrecognized:
                 browser_snapshot, browser_error = _read_with_isolated_browser(
                     request,
                     source_url,
@@ -11409,25 +11437,30 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                         request.source.kind.value,
                     )
                 else:
+                    observed = _browser_failure_details(browser_error)
                     error_code = _browser_read_failure_code(browser_error)
-                    return _blocked(
-                        request,
-                        error_code,
-                        (
-                            f"Public subtitle extraction requires access ({message or status}). "
-                            f"{browser_error or 'Envoy could not read the page in its isolated browser.'}"
-                        ),
-                        action_required=True,
-                        details=_browser_failure_details(
-                            browser_error,
-                            {
-                                "needs_user_action": _login_user_action(
-                                    source_url,
-                                    kind="cookies_required",
-                                )
-                            },
-                        ),
+                    auth_failure = error_code == ErrorCode.CHALLENGE_REQUIRED or (
+                        page_access_refused and error_code == ErrorCode.AUTH_REQUIRED
                     )
+                    can_sign_in = (
+                        auth_failure and observed.get("failure_kind") not in _SESSION_CANNOT_FIX
+                    )
+                    if can_sign_in:
+                        observed["needs_user_action"] = _login_user_action(
+                            source_url, kind="cookies_required"
+                        )
+                    if (
+                        page_access_refused or can_sign_in
+                        or observed.get("failure_kind") == diagnosis.SOURCE_BLOCKED
+                    ):
+                        return _blocked(
+                            request,
+                            error_code,
+                            f"Public subtitle extraction failed ({message or status}). "
+                            f"{browser_error or 'Envoy could not read the page in its isolated browser.'}",
+                            action_required=can_sign_in,
+                            details=observed,
+                        )
             if browser_snapshot is None:
                 try:
                     transcript_response = _read_video_asr(request, source_url)
@@ -12797,10 +12830,8 @@ def _login_user_action(
 
     host = urlparse(str(source_url or "")).hostname or ""
     question = (
-        "This page needs a signed-in session or a verification step before "
-        "its player exposes the real source. Sign the user in once from the "
-        "chat: envoy_auth action open shows the site's own sign-in page and "
-        "the link reads normally afterwards."
+        "The site requires sign-in or verification before Envoy can read this "
+        "link. Finish the site's sign-in step, then check the original link."
     )
     if kind == "subtitle_login_required":
         question = (
@@ -12849,11 +12880,9 @@ def _login_user_action(
                 "action": "in_chat_sign_in",
                 "requires_human": True,
                 "instruction": (
-                    "Call envoy_auth with action open and this source_url; it "
-                    "returns a picture of the site's sign-in page (usually the "
-                    "QR code) to show the user. They scan once, the browser "
-                    "stays in the background, and this link reads normally once "
-                    "envoy_auth status reports signed_in."
+                    "Call envoy_auth with action open and the pending action_id. "
+                    "The user signs in directly in the site's browser window. "
+                    "Continue the read once envoy_auth status reports verified."
                 ),
                 "effect": (
                     "The user signs in once from the chat, without a terminal, "
@@ -12864,14 +12893,13 @@ def _login_user_action(
                 "action": "import_cookies",
                 "requires_human": True,
                 "instruction": (
-                    "In a terminal, run Envoy's cookie import for this site "
-                    "and pick the browser that holds the session; the cookies "
-                    "then live in Envoy's isolated profile."
+                    "If the user chooses to reuse a session, call envoy_auth "
+                    "with action import, the original URL, and the browser the user "
+                    "chose. Check the original link after importing."
                 ),
                 "sources": ["chrome", "edge", "safari"],
                 "effect": (
-                    "That browser's cookies for this site are copied into "
-                    "Envoy's isolated profile"
+                    "Envoy copies the site's cookies to its local session store"
                 ),
             },
             {

@@ -224,3 +224,12 @@ def test_verdict_is_offline_and_stable() -> None:
     # No HTTP client: repeated calls return the same verdict for share links.
     for url in ("https://v.douyin.com/abc/", "https://t.cn/A6abcdef"):
         assert read_support_verdict(url) == read_support_verdict(url)
+
+
+@pytest.mark.parametrize("url", [
+    "https://m.youtube.com/watch?v=iG9CE55wbtY",
+    "https://www.youtube.com/live/iG9CE55wbtY",
+])
+def test_youtube_mobile_and_shared_live_items_use_video_routing(url):
+    assert classify_public_url(url) == "video_page"
+    assert read_support_verdict(url) == "supported"

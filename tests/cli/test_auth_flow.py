@@ -163,11 +163,13 @@ def test_the_login_window_closes_as_soon_as_the_sign_in_lands():
         def cookies(self):
             return self._cookies
 
-    signed = _Context([{"name": "sessionid", "value": "abc"}, {"name": "ttwid", "value": "x"}])
+    signed = _Context([{"name": "sessionid", "value": "abc", "domain": ".douyin.com"}])
     anonymous = _Context([{"name": "ttwid", "value": "x"}, {"name": "sessionid", "value": ""}])
 
     assert auth_window._has_sign_in_cookie(signed, "www.douyin.com")
     assert not auth_window._has_sign_in_cookie(anonymous, "www.douyin.com")
+    other_site = _Context([{"name": "sessionid", "value": "abc", "domain": ".tiktok.com"}])
+    assert not auth_window._has_sign_in_cookie(other_site, "www.douyin.com")
     # A site with no known sign-in cookie never claims to be signed in.
     assert not auth_window._has_sign_in_cookie(signed, "vimeo.com")
     assert not auth_window._has_sign_in_cookie(signed, "")

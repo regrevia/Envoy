@@ -1,25 +1,12 @@
-"""A background sign-in session for links that need a human.
-
-A model cannot see a login page, and asking the user to find a terminal is the
-wrong shape for a chat. This session keeps the site's own sign-in page open in a
-browser of its own, publishes a screenshot of that page (usually the QR code the
-site wants scanned) so the agent can hand the picture to the user, and records
-when the sign-in actually worked so the original link can be read afterwards.
-
-The browser is a separate process on purpose: the agent's turn ends right after
-the screenshot is delivered, the page stays open while the user scans, and a
-later call inspects the record instead of holding a request open.
-"""
+"""Run the site login in a local browser across separate tool calls."""
 
 from __future__ import annotations
 
 import json
 import os
-import random
 import subprocess
 import sys
 import time
-import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -51,6 +38,9 @@ _LOGIN_URLS = {
     "xiaohongshu.com": "https://www.xiaohongshu.com/login",
     "weibo.com": "https://weibo.com/login.php",
     "douyin.com": "https://www.douyin.com/",
+    "tiktok.com": "https://www.tiktok.com/login",
+    "youtube.com": "https://www.youtube.com/signin",
+    "youtu.be": "https://www.youtube.com/signin",
 }
 _BLOCKED_HINTS = (
     "异常",
@@ -117,7 +107,11 @@ def _gate_phase(title: str, text: str, url: str = "") -> str:
 def _looks_like_gate(title: str, text: str, url: str = "") -> bool:
     """True while the page still shows the sign-in/verification step."""
 
+    from .browser import _looks_like_login_route
+
     try:
+        if _looks_like_login_route(url):
+            return True
         path = urllib.parse.urlsplit(str(url or "")).path.lower()
     except ValueError:
         path = ""
@@ -159,7 +153,9 @@ def _login_url(url: str) -> str:
 
 
 def _session_dir(action_id: str) -> Path:
-    return authflow.actions_dir() / str(action_id)
+    if not authflow.valid_action_id(action_id):
+        raise ValueError("Invalid sign-in action ID")
+    return authflow.actions_dir() / action_id
 
 
 def _state_path(action_id: str) -> Path:
@@ -180,359 +176,6 @@ def _write_state(action_id: str, payload: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
     os.replace(tmp, path)
-
-
-def _input_path(action_id: str) -> Path:
-    return _session_dir(action_id) / "input.json"
-
-
-def _clean_phone(value: object) -> str:
-    """Keep only what a sign-in form can use: digits, plus a leading +code."""
-
-    text = unicodedata.normalize("NFKC", str(value or "")).strip()
-    plus = text.startswith("+")
-    digits = "".join(ch for ch in text if ch.isdigit())
-    if not digits:
-        return ""
-    return ("+" if plus else "") + digits
-
-
-def _clean_code(value: object) -> str:
-    """SMS codes arrive pasted with spaces or full-width digits; strip both."""
-
-    text = unicodedata.normalize("NFKC", str(value or ""))
-    return "".join(ch for ch in text if ch.isdigit())
-
-
-def submit_input(
-    action_id: str,
-    *,
-    phone: str = "",
-    code: str = "",
-) -> dict:
-    """Hand a phone number or an SMS code to the browser that is already open.
-
-    The sign-in page lives in another process, so the value travels through a
-    file the worker polls: the agent never needs the page handle, and a user who
-    types the code into the chat gets it onto the page they cannot reach.
-    """
-
-    phone = _clean_phone(phone)
-    code = _clean_code(code)
-    if not phone and not code:
-        return {"action_id": action_id, "status": "rejected", "reason": "nothing to submit"}
-    current = read_state(action_id)
-    if current.get("status") in {"signed_in", "canceled", "failed"}:
-        return {
-            "action_id": action_id,
-            "status": str(current.get("status")),
-            "reason": "the sign-in session already ended",
-        }
-    path = _input_path(action_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Carry forward the stamp of the half that already went in, so sending the
-    # code after the number does not put the number back on the page.
-    stamp = read_input(action_id)
-    payload = {
-        "phone": phone,
-        "code": code,
-        "queued_at": time.time(),
-        "applied_at": 0,
-    }
-    for key in ("phone_applied_at", "code_applied_at"):
-        if stamp.get(key):
-            payload[key] = stamp[key]
-    if phone and phone != str(stamp.get("phone") or ""):
-        payload.pop("phone_applied_at", None)
-    if code and code != str(stamp.get("code") or ""):
-        payload.pop("code_applied_at", None)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
-    os.replace(tmp, path)
-    # A number that was just queued makes the code the next thing owed, and the
-    # page has not applied it yet, so the persisted phase still says "scan".
-    # Reporting that back would tell the caller to ask for the number again.
-    phase = "waiting_for_code" if phone and not code else _effective_phase(action_id, current)
-    return {
-        "action_id": action_id,
-        "status": "queued",
-        "browser_alive": _pid_alive(current.get("pid")),
-        "phase": phase,
-    }
-
-
-def read_input(action_id: str) -> dict:
-    try:
-        payload = json.loads(_input_path(action_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-# Selectors for the two fields a phone sign-in always has; each is tried in
-# order and the first one that exists wins, so a site that renames its classes
-# still gets found by type and by name. Only visible fields count: Taobao keeps
-# a hidden picture-captcha box (#fm-login-checkcode) on the same page, and
-# filling that instead of the SMS code silently sends the wrong value.
-_PHONE_SELECTORS = (
-    "input[type=tel]",
-    "#fm-sms-login-id",
-    "input[name*=phone i]",
-    "input[id*=phone i]",
-    "input[name*=mobile i]",
-    "input[id*=mobile i]",
-    "input[placeholder^=请输入手机号]",
-    "input[placeholder^=手机号]",
-    "input[autocomplete=tel]",
-)
-_CODE_SELECTORS = (
-    "input[autocomplete=one-time-code]",
-    "input[id*=smscode i]",
-    "input[name*=smscode i]",
-    "input[placeholder*=验证码]",
-    "input[id*=verify i]",
-    "input[name*=verify i]",
-    "input[name*=code i]",
-    "input[id*=code i]",
-    "input[inputmode=numeric]",
-)
-# A page that offers both routes keeps the SMS half behind a tab, so the toggle
-# has to be pressed before its fields exist.
-_CODE_FORM_LABELS = ("短信登录", "短信验证码登录", "验证码登录", "手机登录", "手机号登录", "SMS")
-_SEND_CODE_LABELS = ("获取验证码", "发送验证码", "获取短信验证码", "send code", "get code")
-_TERMS_SELECTORS = (
-    "#fm-agreement-checkbox",
-    "input[id*=agreement i]",
-    "input[name*=agreement i]",
-    "input[id*=consent i]",
-)
-_TERMS_LABELS = ("同意协议", "已阅读并同意", "同意并继续")
-_SUBMIT_LABELS = ("登录", "下一步", "确定", "提交", "sign in", "log in", "submit", "next", "continue")
-
-
-def _human_click(locator, *, timeout: int = 3000) -> bool:
-    """Click a control the way a hand would: move there, settle, then press.
-
-    A machine click lands on the middle of the box with no pointer motion at all,
-    and sites score that as one of the cheapest bot signals there is. Moving the
-    pointer in several steps, hovering a moment and pressing afterwards costs a
-    few hundred milliseconds and makes the press indistinguishable from a person
-    finding the button.
-    """
-
-    try:
-        box = locator.bounding_box()
-    except Exception:
-        box = None
-    page = None
-    try:
-        page = locator.page
-    except Exception:
-        page = None
-    if box and page is not None:
-        try:
-            # Aim at a point inside the box but never its exact centre.
-            x = box["x"] + box["width"] * random.uniform(0.32, 0.68)
-            y = box["y"] + box["height"] * random.uniform(0.34, 0.66)
-            page.mouse.move(x, y, steps=random.randint(9, 18))
-            page.wait_for_timeout(random.randint(90, 260))
-        except Exception:
-            pass
-    locator.click(timeout=timeout)
-    return True
-
-
-def _visible(locator) -> bool:
-    try:
-        return bool(locator.is_visible())
-    except Exception:
-        # A double without is_visible still has to be usable, so an unknown
-        # visibility counts as visible and the fill decides.
-        return True
-
-
-def _fill_first(page, selectors: tuple[str, ...], value: str) -> bool:
-    for selector in selectors:
-        try:
-            locator = page.locator(selector).first
-            if locator.count() == 0:
-                continue
-            if not _visible(locator):
-                continue
-            _human_click(locator)
-            locator.fill("", timeout=3000)
-            locator.type(value, delay=60)
-            return True
-        except Exception:
-            continue
-    return False
-
-
-def _click_first(page, selectors: tuple[str, ...]) -> bool:
-    for selector in selectors:
-        try:
-            locator = page.locator(selector).first
-            if locator.count() == 0:
-                continue
-            _human_click(locator)
-            return True
-        except Exception:
-            continue
-    return False
-
-
-def _open_code_form(page) -> bool:
-    """Press the SMS tab a two-route login page keeps its code fields behind."""
-
-    for selector in _CODE_SELECTORS:
-        try:
-            locator = page.locator(selector).first
-            if locator.count() and _visible(locator):
-                return True
-        except Exception:
-            continue
-    for label in _CODE_FORM_LABELS:
-        for make in (
-            lambda: page.get_by_text(label, exact=True).first,
-            lambda: page.get_by_role("tab", name=label).first,
-        ):
-            try:
-                target = make()
-                if target.count() == 0:
-                    continue
-                _human_click(target)
-                return True
-            except Exception:
-                continue
-    return False
-
-
-def _already_checked(locator) -> bool:
-    try:
-        return bool(locator.is_checked())
-    except Exception:
-        return False
-
-
-def _accept_terms(page) -> bool:
-    """Tick the agreement box an SMS login refuses to proceed without.
-
-    Taobao ships the box pre-ticked, so a blind click unticks it and the login
-    button then does nothing. Read the state first and only click what is off.
-    """
-
-    for selector in _TERMS_SELECTORS:
-        try:
-            locator = page.locator(selector).first
-            if locator.count() == 0:
-                continue
-            if _already_checked(locator):
-                return True
-            _human_click(locator)
-            return True
-        except Exception:
-            continue
-    for label in _TERMS_LABELS:
-        try:
-            target = page.get_by_text(label, exact=False).first
-            if target.count() == 0:
-                continue
-            _human_click(target)
-            return True
-        except Exception:
-            continue
-    return False
-
-
-def _send_code(page) -> bool:
-    """Ask the site to send the SMS once the number is in the field."""
-
-    for label in _SEND_CODE_LABELS:
-        try:
-            target = page.get_by_role("button", name=label).first
-            if target.count() == 0:
-                continue
-            _human_click(target)
-            return True
-        except Exception:
-            continue
-    for label in _SEND_CODE_LABELS:
-        try:
-            target = page.locator(f"text={label}").first
-            if target.count() == 0:
-                continue
-            _human_click(target)
-            return True
-        except Exception:
-            continue
-    return False
-
-
-def _press_submit(page) -> bool:
-    for label in _SUBMIT_LABELS:
-        try:
-            button = page.get_by_role("button", name=label).first
-            if button.count() == 0:
-                continue
-            _human_click(button)
-            return True
-        except Exception:
-            continue
-    for label in _SUBMIT_LABELS:
-        try:
-            button = page.locator(f"button:has-text('{label}')").first
-            if button.count() == 0:
-                continue
-            _human_click(button)
-            return True
-        except Exception:
-            continue
-    return False
-
-
-def _apply_pending_input(page, action_id: str) -> str:
-    """Type a queued phone number or code into the open page, once each.
-
-    The two halves arrive in separate calls — the number first, the code after
-    the SMS lands — so each half carries its own applied stamp. One shared stamp
-    would make the second call look like a repeat of the first and silently drop
-    the code.
-    """
-
-    payload = read_input(action_id)
-    if not payload:
-        return ""
-    phase = ""
-    phone = str(payload.get("phone") or "").strip()
-    code = str(payload.get("code") or "").strip()
-    if phone and not payload.get("phone_applied_at"):
-        _open_code_form(page)
-        _accept_terms(page)
-        filled = _fill_first(page, _PHONE_SELECTORS, phone)
-        if filled:
-            payload["phone_applied_at"] = time.time()
-            _accept_terms(page)
-            _send_code(page)
-            phase = "phone_filled"
-    if code and not payload.get("code_applied_at"):
-        _open_code_form(page)
-        filled = _fill_first(page, _CODE_SELECTORS, code)
-        if filled:
-            payload["code_applied_at"] = time.time()
-            _accept_terms(page)
-            _press_submit(page)
-            phase = "code_filled"
-    if phase:
-        payload["applied_at"] = time.time()
-        payload["applied_phase"] = phase
-        try:
-            path = _input_path(action_id)
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
-            os.replace(tmp, path)
-        except OSError:
-            pass
-    return phase
 
 
 def _pid_alive(pid: object) -> bool:
@@ -579,7 +222,12 @@ def start(
     """Open the sign-in page in a detached browser and wait for its first picture."""
 
     action = authflow.load_auth_action(action_id) if action_id else None
-    if action is None:
+    if action is None or action.get("status") in {"expired", "canceled"}:
+        if not url and action_id:
+            raise ValueError("Unknown or inactive sign-in action. Open the original link again.")
+        source = urllib.parse.urlsplit(url)
+        if source.scheme not in {"https", "http"} or not source.hostname:
+            raise ValueError("A sign-in action needs an HTTP or HTTPS source URL")
         action = authflow.create_auth_action(url, purpose=purpose, reason="needs_user_action")
     action_id = str(action["action_id"])
     work = _session_dir(action_id)
@@ -588,7 +236,22 @@ def start(
     state = read_state(action_id)
     running = bool(state) and state.get("status") not in {"signed_in", "canceled", "failed"}
     running = running and _pid_alive(state.get("pid"))
-    if not running:
+    if running and bool(state.get("visible")) != visible:
+        pid = state.get("pid")
+        if not process_control.stop_process(pid) and _pid_alive(pid):
+            return {
+                "action_id": action_id,
+                "source_url": action.get("source_url"),
+                "status": "failed",
+                "reason": "The previous sign-in window is still running; close it before switching mode.",
+            }
+        running = False
+    captured = state.get("status") == "signed_in" and action.get("status") in {
+        "pending", "verifying", "ok",
+    }
+    if not running and not captured:
+        authflow.update_auth_action(action_id, status="pending", last_verification=None)
+        _write_state(action_id, {"status": "starting", "visible": visible, "updated_at": time.time()})
         log = work / "session.log"
         cmd = [
             sys.executable,
@@ -620,10 +283,14 @@ def start(
     while time.monotonic() < deadline:
         current = read_state(action_id)
         candidate = str(current.get("screenshot") or "")
-        if candidate and Path(candidate).exists():
+        if current.get("qr_only") and candidate and Path(candidate).exists():
             screen_path = candidate
             break
-        if current.get("status") in {"failed", "signed_in"}:
+        if current.get("status") in {"failed", "signed_in", "canceled"}:
+            break
+        if current.get("status") == "waiting" and (
+            current.get("visible") or current.get("phase") == "waiting_for_code"
+        ):
             break
         time.sleep(0.5)
 
@@ -635,7 +302,7 @@ def start(
         "status": current.get("status") or ("screenshot_ready" if screen_path else "starting"),
         "screen_path": screen_path,
         "screen_mime": "image/png",
-        "browser": "visible" if visible else "background",
+        "browser": "visible" if current.get("visible", visible) else "background",
         "timeout_seconds": int(timeout_seconds),
         "log_path": str(work / "session.log"),
         "browser_pid": current.get("pid"),
@@ -646,48 +313,35 @@ def start(
     }
 
 
-def _effective_phase(action_id: str, current: dict) -> str:
-    """The half of the gate that is still open, given what was already typed.
-
-    A page can carry both halves at once: Taobao keeps the scan block in the DOM
-    while the SMS tab is the visible one, so reading the page alone keeps saying
-    "scan" after the number has gone in. What was applied is the stronger fact —
-    once the number is in and the code is not, the code is what the human owes.
-    """
-
-    phase = str(current.get("phase") or "")
-    applied = read_input(action_id)
-    if applied.get("phone_applied_at") and not applied.get("code_applied_at"):
-        return "waiting_for_code"
-    return phase
-
-
 def status(action_id: str) -> dict:
     """Report whether the human finished, without opening anything."""
 
     action = authflow.load_auth_action(action_id) or {}
     current = read_state(action_id)
-    screen = str(current.get("screenshot") or "")
+    screen = str(current.get("screenshot") or "") if current.get("qr_only") else ""
     state = current.get("status") or "unknown"
     alive = _pid_alive(current.get("pid"))
-    if state in {"starting", "waiting"} and not alive:
+    if action.get("status") in {"canceled", "expired"}:
+        state = action["status"]
+    elif state in {"starting", "waiting"} and not alive:
         state = "not_running"
     payload = {
         "action_id": action_id,
         "host": action.get("host"),
         "source_url": action.get("source_url"),
         "status": state,
-        "screen_path": screen if screen and Path(screen).exists() else "",
+        "screen_path": screen if alive and state == "waiting" and screen and Path(screen).exists() else "",
         "screen_mime": "image/png",
         "final_url": current.get("final_url") or "",
-        "phase": _effective_phase(action_id, current),
+        "phase": str(current.get("phase") or ""),
+        "browser": "visible" if current.get("visible") else "background",
         "egress_blocked": bool(current.get("egress_blocked")),
         "reason": str(current.get("reason") or ""),
         "browser_alive": alive,
         "action_status": action.get("status"),
         "action_url": action.get("source_url"),
     }
-    if payload["status"] == "signed_in":
+    if payload["status"] == "signed_in" and action.get("status") == "pending":
         action = authflow.update_auth_action(action_id, status="verifying") or action
         payload["action_status"] = action.get("status")
     return payload
@@ -696,9 +350,12 @@ def status(action_id: str) -> dict:
 def stop(action_id: str) -> dict:
     """Close the background browser and mark the pause canceled."""
 
+    work = _session_dir(action_id)
     current = read_state(action_id)
     pid = current.get("pid")
     stopped = process_control.stop_process(pid)
+    for name in ("sign-in.png", "sign-in.tmp.png", "input.json"):
+        (work / name).unlink(missing_ok=True)
     _write_state(
         action_id,
         {**current, "status": "canceled", "updated_at": time.time(), "pid": None},
@@ -734,6 +391,7 @@ def _worker(
         browser_profile_dir,
         harden_context,
         persistent_context_kwargs,
+        _looks_like_login_route,
     )
 
     try:
@@ -752,16 +410,19 @@ def _worker(
     out_dir.mkdir(parents=True, exist_ok=True)
     shot = out_dir / "sign-in.png"
     shot_tmp = out_dir / "sign-in.tmp.png"
+    shot.unlink(missing_ok=True)
+    shot_tmp.unlink(missing_ok=True)
+    (out_dir / "input.json").unlink(missing_ok=True)
     _write_state(
         action_id,
-        {"status": "starting", "pid": os.getpid(), "updated_at": time.time()},
+        {"status": "starting", "pid": os.getpid(), "visible": visible, "updated_at": time.time()},
     )
     signed_in = False
     risk_blocked = False
     status = "waiting"
     phase = ""
     final_url = ""
-    host = urllib.parse.urlsplit(url).hostname or ""
+    host = authflow.session_cookie_host(urllib.parse.urlsplit(url).hostname or "")
     try:
         with sync_playwright() as playwright, auth_window._lease(15):
             # One profile, one browser: the lease keeps a second sign-in from
@@ -788,7 +449,16 @@ def _worker(
                     first_url = page.url
                 except Exception:
                     first_url = url
-                if fallback != url and _looks_blocked(first_text):
+                official_video_login = fallback in {
+                    _LOGIN_URLS["youtube.com"], _LOGIN_URLS["tiktok.com"]
+                }
+                if (
+                    fallback != url
+                    and not _looks_like_login_route(first_url)
+                    and (_looks_blocked(first_text) or (
+                        official_video_login and _looks_like_gate(_t0, first_text, first_url)
+                    ))
+                ):
                     try:
                         page.goto(fallback, wait_until="domcontentloaded", timeout=45000)
                     except Exception:
@@ -808,34 +478,41 @@ def _worker(
                 challenged = _looks_like_gate(_t0, first_text, first_url)
                 deadline = time.monotonic() + max(30, int(timeout_seconds))
                 while time.monotonic() < deadline:
-                    try:
-                        page.screenshot(path=str(shot_tmp))
-                        os.replace(shot_tmp, shot)
-                    except Exception:
-                        pass
-                    pending = _apply_pending_input(page, action_id)
-                    if pending:
-                        try:
-                            page.wait_for_timeout(1500)
-                        except Exception:
-                            pass
+                    if not context.pages:
+                        break
                     _title, text, phase = _page_state(page)
                     try:
                         final_url = page.url
                     except Exception:
                         final_url = ""
-                    if shot.exists():
-                        _write_state(
-                            action_id,
-                            {
-                                "status": "waiting",
-                                "pid": os.getpid(),
-                                "phase": phase,
-                                "screenshot": str(shot),
-                                "final_url": final_url,
-                                "updated_at": time.time(),
-                            },
-                        )
+                    if not visible and phase == "waiting_for_scan":
+                        try:
+                            qr = page.locator(
+                                'img[alt*="二维码"], img[alt*="QR" i], canvas[aria-label*="二维码"], '
+                                'canvas[aria-label*="QR" i], img[class*="qrcode" i], canvas[class*="qrcode" i]'
+                            ).first
+                            if qr.is_visible():
+                                qr.screenshot(path=str(shot_tmp), timeout=1500)
+                                os.replace(shot_tmp, shot)
+                            else:
+                                shot.unlink(missing_ok=True)
+                        except Exception:
+                            shot.unlink(missing_ok=True)
+                    else:
+                        shot.unlink(missing_ok=True)
+                    _write_state(
+                        action_id,
+                        {
+                            "status": "waiting",
+                            "pid": os.getpid(),
+                            "visible": visible,
+                            "phase": phase,
+                            "screenshot": str(shot) if shot.exists() else "",
+                            "qr_only": shot.exists(),
+                            "final_url": final_url,
+                            "updated_at": time.time(),
+                        },
+                    )
                     if _risk_controlled(_title, text, final_url):
                         risk_blocked = True
                         break
@@ -883,16 +560,19 @@ def _worker(
         )
         return 2
     except Exception as exc:  # pragma: no cover - depends on the local browser
+        shot.unlink(missing_ok=True)
+        shot_tmp.unlink(missing_ok=True)
         _write_state(
             action_id,
             {
                 "status": "failed",
                 "reason": f"{type(exc).__name__}: {exc}",
-                "screenshot": str(shot) if shot.exists() else "",
                 "updated_at": time.time(),
             },
         )
         return 1
+    shot.unlink(missing_ok=True)
+    shot_tmp.unlink(missing_ok=True)
     if status == "signed_in":
         # The browser is closed now, so the profile's cookies are on disk. Only
         # this marker makes the cheap legs (page fetch, yt-dlp jar) pay for a
@@ -906,7 +586,7 @@ def _worker(
         {
             "status": status,
             "pid": None,
-            "screenshot": str(shot) if shot.exists() else "",
+            "visible": visible,
             "final_url": final_url,
             "phase": "" if signed_in else phase,
             "egress_blocked": risk_blocked,

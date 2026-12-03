@@ -91,3 +91,22 @@ def test_a_transport_failure_keeps_the_original_link(monkeypatch):
         reader._resolve_short_video_url("https://v.douyin.com/token/")
         == "https://v.douyin.com/token/"
     )
+
+
+def test_tiktok_share_urls_resolve_to_a_single_video(monkeypatch):
+    canonical = "https://www.tiktok.com/@scout2015/video/6718335390845095173"
+    for share in (
+        "https://vm.tiktok.com/ZMexample/",
+        "https://vt.tiktok.com/ZMexample/",
+        "https://www.tiktok.com/t/ZMexample/",
+    ):
+        client = _patch(monkeypatch, [(302, canonical)])
+        assert reader._resolve_short_video_url(share) == canonical
+        assert client.requested == [share, canonical]
+
+
+def test_tiktok_share_does_not_follow_an_off_site_redirect(monkeypatch):
+    share = "https://vm.tiktok.com/ZMexample/"
+    client = _patch(monkeypatch, [(302, "https://example.org/video/123")])
+    assert reader._resolve_short_video_url(share) == share
+    assert client.requested == [share]

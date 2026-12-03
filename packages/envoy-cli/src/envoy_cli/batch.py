@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 
 from envoy_core.schemas.read_v1 import Budget, ReadRequest
 
-from . import auth_session, authflow, storage
+from . import auth_session, authflow, diagnosis, storage
 from .reader import read_public_page
 
 
@@ -443,11 +443,19 @@ def _summary(
 def _next_step(state: dict) -> str:
     batch_id = str(state.get("batch_id") or "")
     if state.get("status") == "completed":
-        return f"envoy batch show {batch_id}"
+        return f"envoy batch --show {batch_id}"
     login = state.get("login") or {}
-    if login:
-        return f"envoy batch login {batch_id} --wait"
-    return f"envoy batch run --resume {batch_id}"
+    if login or any(item.get("status") in LOGIN_STATES for item in state.get("items") or []):
+        return f"envoy batch --login {batch_id} --wait --visible"
+    return f"envoy batch --resume {batch_id}"
+
+
+def _is_sign_in_error(error: dict) -> bool:
+    details = error.get("details")
+    details = details if isinstance(details, dict) else {}
+    return error.get("code") in AUTH_CODES and details.get("failure_kind") not in {
+        diagnosis.SOURCE_BLOCKED, diagnosis.NETWORK_ERROR, diagnosis.BUDGET_EXHAUSTED,
+    }
 
 
 def _classify(response) -> tuple[str, str, str | None]:
@@ -464,7 +472,7 @@ def _classify(response) -> tuple[str, str, str | None]:
     if result == "ready":
         return "completed", message, code
     if result == "blocked":
-        if code in AUTH_CODES:
+        if errors and _is_sign_in_error(first):
             return "needs_login", message or "the site asks a person to sign in", code
         return "blocked", message, code
     if result in {"partial", "needs_host"}:
@@ -478,7 +486,7 @@ def _auth_pause(state: dict, item: dict, response) -> dict | None:
         return None
     error = errors[0].model_dump(mode="json")
     code = str(error.get("code") or "")
-    if code not in AUTH_CODES:
+    if not _is_sign_in_error(error):
         return None
     details = error.get("details") if isinstance(error.get("details"), dict) else {}
     action = details.get("needs_user_action")
@@ -510,7 +518,7 @@ def render_report(state: dict) -> str:
     login = state.get("login") or {}
     if login:
         lines.append(f"- 待登录：{login.get('host')} · 动作 `{login.get('action_id')}`")
-        lines.append(f"- 下一步：`envoy batch login {state.get('batch_id')} --wait`")
+        lines.append(f"- 下一步：`{_next_step(state)}`")
     lines.extend(["", "| # | 状态 | 来源 | material | 说明 |", "| --- | --- | --- | --- | --- |"])
     for item in items:
         message = str(item.get("message") or "").replace("|", "／").replace("\n", " ")
@@ -570,6 +578,7 @@ def run_batch(
     *,
     retry_login: bool = False,
     retry_failed: bool = False,
+    login_host: str | None = None,
     max_work_seconds: int | None = None,
     concurrency: int | None = None,
     reader: Callable[[ReadRequest], Any] | None = None,
@@ -614,11 +623,16 @@ def run_batch(
         skipped = 0
         paused_hosts: set[str] = set()
         known = state.get("login") or {}
-        if known.get("host") and not retry_login:
-            paused_hosts.add(str(known["host"]))
+        if not retry_login:
+            paused_hosts.update(
+                str(item["host"]) for item in items
+                if item.get("status") in LOGIN_STATES and item.get("host")
+            )
+            if known.get("host"):
+                paused_hosts.add(str(known["host"]))
         for item in items:
             status = item.get("status")
-            if status in DONE_STATES:
+            if status in DONE_STATES or (login_host and item.get("host") != login_host):
                 skipped += 1
                 continue
             if item.get("host") in paused_hosts:
@@ -638,7 +652,7 @@ def run_batch(
 
         state["status"] = "running"
         state["reason"] = ""
-        if retry_login:
+        if retry_login and (not login_host or known.get("host") == login_host):
             state["login"] = None
         _write_json(path, state)
 
@@ -707,13 +721,10 @@ def run_batch(
                     error_code=code,
                     excerpt=_excerpt(response),
                 )
-                if pause is not None:
-                    pause["action_id"] = pause.get("action_id") or (state.get("login") or {}).get(
-                        "action_id"
-                    )
-                    pause["resume_token"] = pause.get("resume_token") or (state.get("login") or {}).get(
-                        "resume_token"
-                    )
+                existing_login = state.get("login") or {}
+                if pause is not None and pause.get("host") == existing_login.get("host"):
+                    pause["action_id"] = pause.get("action_id") or existing_login.get("action_id")
+                    pause["resume_token"] = pause.get("resume_token") or existing_login.get("resume_token")
             finished_at = _now()
             fields["finished_at"] = finished_at
             fields["attempt_id"] = attempt_id
@@ -747,7 +758,7 @@ def run_batch(
                     if pause.get("host"):
                         paused_hosts.add(str(pause["host"]))
                     _write_json(path, state)
-            read_now += 1
+                read_now += 1
             if _clock() >= deadline:
                 stop.set()
 
@@ -755,8 +766,18 @@ def run_batch(
         if workers > 1 and len(selected) > 1:
             from concurrent.futures import ThreadPoolExecutor
 
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                list(pool.map(work, selected))
+            by_host: dict[str, list[dict]] = {}
+            for item in selected:
+                by_host.setdefault(item["host"], []).append(item)
+
+            def work_site(site_items: list[dict]) -> None:
+                for item in site_items:
+                    if stop.is_set() or item["host"] in paused_hosts:
+                        break
+                    work(item)
+
+            with ThreadPoolExecutor(max_workers=min(workers, len(by_host))) as pool:
+                list(pool.map(work_site, by_host.values()))
         else:
             for item in selected:
                 work(item)
@@ -862,9 +883,10 @@ def open_login_handoff(
         "browser": payload.get("browser"),
         "log_path": payload.get("log_path"),
         "expires_in": int(timeout_seconds),
+        "reason": payload.get("reason") or "",
         "next": (
-            f"扫码或在打开的页面里登录，窗口不用关："
-            f"envoy batch login {payload.get('action_id')} --wait 会继续这次批量读取"
+            f"登录后执行 envoy auth verify --action-id {payload['action_id']}。"
+            if payload.get("action_id") and payload.get("status") != "failed" else ""
         ),
     }
 
@@ -896,6 +918,8 @@ def login_batch(
         target = item
         break
     login = state.get("login") or {}
+    if index is not None and target is None:
+        raise BatchError(f"Item {index} is not waiting for a sign-in")
     url = str((target or {}).get("url") or login.get("url") or "")
     if not url:
         raise BatchError(f"Batch {batch_id} has no item waiting for a sign-in")
@@ -905,31 +929,23 @@ def login_batch(
     )
     result = {"batch_id": state["batch_id"], "url": url, **handoff}
     action_id = str(handoff.get("action_id") or "")
-    if not wait or not action_id:
+    if not action_id or handoff.get("status") in {"unavailable", "failed"}:
         return result
-    deadline = time.monotonic() + max(10, int(timeout_seconds))
-    signed_in = False
-    while time.monotonic() < deadline:
-        try:
-            current = auth_session.status(action_id)
-        except Exception:
-            break
-        status = str(current.get("status") or "")
-        if status == "signed_in":
-            signed_in = True
-            break
-        if status in {"failed", "canceled"}:
-            break
-        time.sleep(1.0)
+    result["next"] = _next_step(state)
+    if not wait:
+        return result
+    sign_in_status = wait_for_sign_in(action_id, timeout_seconds)
+    result["status"] = sign_in_status
+    signed_in = sign_in_status == "signed_in"
     result["signed_in"] = signed_in
     if signed_in:
         authflow.update_auth_action(action_id, status="verifying")
         result["resumed"] = run_batch(
-            state["batch_id"], retry_login=True, reader=reader
+            state["batch_id"], retry_login=True, login_host=urlparse(url).hostname, reader=reader
         )
         result["next"] = result["resumed"].get("next")
     else:
-        result["next"] = f"登录未完成；重新执行 envoy batch login {state['batch_id']} --wait"
+        result["next"] = f"登录未完成。继续时执行 {_next_step(state)}"
     return result
 
 
@@ -959,7 +975,7 @@ def needs_login(response) -> bool:
     if result not in {"blocked", "partial", "needs_host"}:
         return False
     for error in getattr(response, "errors", None) or []:
-        if str(error.model_dump(mode="json").get("code") or "") in AUTH_CODES:
+        if _is_sign_in_error(error.model_dump(mode="json")):
             return True
     payload = getattr(response, "needs_user_action", None)
     return bool(payload)
@@ -976,7 +992,7 @@ def wait_for_sign_in(action_id: str, timeout_seconds: int = 300) -> str:
         except Exception:
             return "unavailable"
         status = str(current.get("status") or "starting")
-        if status in {"signed_in", "failed", "canceled"}:
+        if status in {"signed_in", "failed", "canceled", "not_running", "expired", "unknown"}:
             return status
         time.sleep(1.0)
     return status

@@ -217,6 +217,7 @@ def test_an_import_call_reports_counts_never_values(monkeypatch):
 
     assert payload["result"] == "ready"
     assert payload["imported"] == 2
+    assert payload["source_url"] == "https://example.com/x"
     text = json.dumps(payload)
     assert "sid" in text  # names are fine
     assert "super-secret-value" not in text

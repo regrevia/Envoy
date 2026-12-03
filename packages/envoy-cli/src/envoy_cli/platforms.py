@@ -33,6 +33,7 @@ _DOUYIN_VIDEO_RE = re.compile(r"^/(?:video|share/video)/\d+", re.IGNORECASE)
 _WEIBO_HOSTS = {"weibo.com", "www.weibo.com", "m.weibo.cn", "weibo.cn", "www.weibo.cn"}
 _WEIBO_SHORT_HOSTS = {"t.cn"}
 _WEIBO_TV_RE = re.compile(r"^/tv/show/", re.IGNORECASE)
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
 _TIKTOK_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
 _TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 _TIKTOK_VIDEO_RE = re.compile(r"^/@[^/]+/video/\d+", re.IGNORECASE)
@@ -111,8 +112,8 @@ def classify_public_url(value: str) -> str:
             return "xiaohongshu_note"
     if host == "youtu.be" and path.strip("/"):
         return "video_page"
-    if host in {"youtube.com", "www.youtube.com"}:
-        if path in {"/watch", "/live"} or re.match(r"^/(?:shorts|embed)/[^/]+", path):
+    if host in _YOUTUBE_HOSTS:
+        if path in {"/watch", "/live"} or re.match(r"^/(?:shorts|embed|live)/[^/]+", path):
             return "video_page"
         return "platform_page"
     if host in _BILIBILI_SHARE_HOSTS:
@@ -208,7 +209,7 @@ def is_collection_url(value: str) -> bool:
     path = parsed.path or ""
     if host.startswith("www."):
         host = host[4:]
-    if host in {"youtube.com", "m.youtube.com"}:
+    if host in _YOUTUBE_HOSTS:
         return bool(_YOUTUBE_PLAYLIST_RE.match(path))
     if host == "space.bilibili.com":
         return bool(_BILIBILI_CHANNEL_SET_RE.match(path))
@@ -377,6 +378,7 @@ _SUPPORTED_HOSTS = {
     # text, so the router was hedging on links it can actually read.
     "theguardian.com",
     "youtube.com",
+    "m.youtube.com",
     "platformer.news",
     "feeds.arstechnica.com",
     "feeds.simplecast.com",

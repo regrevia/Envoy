@@ -4,6 +4,10 @@
 
 ### 中文
 
+- 登录交接默认打开站点自己的浏览器窗口。扫码模式只截取二维码，原链接复检通过后才报告可续读。
+- 批次按站点暂停。不同站点可以并行读取，同一站点首条链接触发登录墙后，余下条目等待登录。
+- 补齐 YouTube 移动链接和直播分享路径、TikTok 站内短链。TikTok 明确报告地区限制时，读取结果会标明来源不可用。
+
 - 图文帖不再被当成全部内容：读取时从正文里挖出 `http(s)` 外链，写进
   `coverage.modalities["links"].details`——`links`、按 `read_support_verdict()`
   分好的 `supported` / `unsupported` / `unknown` 三档，以及恒为 `false` 的
@@ -29,6 +33,10 @@
 
 ### English
 
+- Sign-in opens the site's own browser window by default. QR mode captures the code, and the original link is checked before the read can resume.
+- Batch reads can run across sites in parallel. If a site's first read hits a sign-in wall, its remaining items wait for sign-in.
+- Route mobile YouTube and shared live URLs as videos, resolve TikTok share links within the site, and report explicit TikTok regional restrictions as source unavailability.
+
 - An image-and-text post is no longer treated as the whole of the material: a read
   now digs the `http(s)` addresses out of the body and records them in
   `coverage.modalities["links"].details` — `links`, the `supported` /
@@ -40,7 +48,7 @@
   does not resolve). The work lands in a new `envoy_cli/outbound.py`, annotated
   onto the response by `reader.read_public_page()`, with no protocol field added.
 
-- A single `x.com` / `twitter.com` post- A hijacking resolver's AAAA placeholder no longer condemns an entire public host
+- A hijacking resolver's AAAA placeholder no longer condemns an entire public host
   name. Such a resolver answers a name with no reachable v6 host with one unroutable
   address (`2001::/32`, `2001:db8::/32`), so `youtube.com` and `tiktok.com` arrive as
   one real IPv4 answer plus a `2001::1`. The placeholder range is now read as "names no

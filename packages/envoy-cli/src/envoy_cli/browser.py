@@ -438,6 +438,10 @@ class BrowserReadError(RuntimeError):
         return observed
 
 
+class BrowserRegionUnavailable(BrowserReadError):
+    pass
+
+
 class BrowserChallengeRequired(BrowserReadError):
     pass
 
@@ -956,6 +960,20 @@ _LOGIN_PATH_RE = re.compile(
 _LOGIN_HOST_PREFIXES = ("login.", "signin.", "sign-in.", "passport.", "auth.")
 
 
+def _check_tiktok_region(url: str, text: str) -> None:
+    host = (urlparse(url).hostname or "").lower()
+    if host != "tiktok.com" and not host.endswith(".tiktok.com"):
+        return
+    normalized = " ".join(text.lower().split())
+    if normalized.startswith("page not available this page is not available in your area"):
+        raise BrowserRegionUnavailable(
+            "TikTok reports that this page is unavailable in your area",
+            final_url=_redacted(url),
+            page_kind="region_unavailable",
+            failure_kind="source_blocked",
+        )
+
+
 def _looks_like_login_route(url: str) -> bool:
     """True when the page Envoy landed on is the site's own sign-in route.
 
@@ -967,6 +985,12 @@ def _looks_like_login_route(url: str) -> bool:
     parsed = urlparse(str(url or ""))
     host = (parsed.hostname or "").lower()
     if host.startswith(_LOGIN_HOST_PREFIXES):
+        return True
+    if host == "accounts.google.com" and re.match(
+        r"^/(?:v\d+/)?(?:signin|servicelogin|accountchooser)(?:/|$)",
+        parsed.path,
+        re.IGNORECASE,
+    ):
         return True
     return bool(_LOGIN_PATH_RE.match(parsed.path or "/"))
 
@@ -1528,6 +1552,7 @@ def read_page(
                 _close_extra_pages(context, page)
                 landed_url = str(page.url or source_url)
                 title, text, challenge = _page_state(page)
+                _check_tiktok_region(landed_url, text)
                 if not challenge and _looks_like_login_route(landed_url):
                     # The site redirected a signed-out visit to its own sign-in
                     # route. Its body may also carry risk-control wording, so
@@ -1555,6 +1580,8 @@ def read_page(
                 challenge_url = landed_url
                 challenge_kind = _page_category(landed_url)
                 break
+            except BrowserRegionUnavailable:
+                raise
             except (BrowserReadError, TimeoutError) as exc:
                 last_error = exc
             finally:
@@ -1635,6 +1662,7 @@ def read_page(
                     page, rounds=scroll_rounds, wheel=wheel, click_labels=click_labels
                 )
                 _title, text, challenge = _page_state(page)
+                _check_tiktok_region(str(page.url or source_url), text)
                 if not challenge and len(text) >= 20:
                     return _capture(
                         page,

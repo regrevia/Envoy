@@ -295,18 +295,15 @@ The request must include:
   separate browser panel. Add `retention.raw_media: "persistent"` when the
   frames or the source file must outlive the read
 
-Do not put API keys, cookies, browser profile paths, or full chat history in
-the request. Envoy does not read credentials from the user's personal browser.
-When a page requires login, do not ask the user to leave the chat. Call
-`envoy_auth` with `action: "open"` and the blocked `url`: it puts the site's
-sign-in page in a background browser and returns `screen_path`, a picture of that
-page (usually the QR code). Show the picture, ask the user to scan it, or to use
-the phone number and SMS code that same page offers when scanning is not handy,
-and keep working on the rest of the request. When they say they are done, call
-`envoy_auth` with `action: "status"`; a `signed_in` status means the same link
-now reads with `mcp__envoy__envoy_read`, and a still-`waiting` status means show the picture
-again instead of re-reading. The browser stays alive between calls, so one scan
-covers every pause for the same site in the batch; `action: "cancel"` closes it.
+Do not put API keys, cookies, browser profile paths, passwords, SMS codes,
+or full chat history in tool requests. When a page requires login, call
+`envoy_auth` with `action: "open"` and the blocked `action_id` or URL. The user
+signs in on the site's page in a local browser window. If the user prefers
+to scan, set `visible: false` and show the site's QR code only if
+`picture_markdown` is available to the user. Otherwise use the visible window.
+After the user finishes, call `action: "status"`. Continue with `mcp__envoy__envoy_read`
+when the status is `verified`. If verification fails, report the reason and
+keep the items paused. `action: "cancel"` closes the sign-in browser.
 
 A page read with `scope.include_visual: true` also returns one picture of the page
 as it rendered (`transform.derived: "page_screenshot"`, `image/png`), and the text
@@ -321,14 +318,11 @@ The session stays in Envoy's separate local browser profile on the machine.
 Turning the switch off stops Envoy from using that session; it does not delete
 it — `envoy auth clear` (optionally `--host <site>`) removes the stored state.
 
-Handoff is opt-in: `envoy_auth` is not in `tools/list` until the user runs
-`envoy auth handoff on` (or sets `ENVOY_CREDENTIAL_HANDOFF=1`). If a blocked read
-says `credential_handoff.enabled: false`, relay that one command and stop; do not
-retry the tool. When the user is already signed in to the site in their own
-browser, `action: "import"` with `browser: "chrome"` (or `edge`, `brave`,
-`vivaldi`, `chromium`, `safari`) copies that site's session into Envoy's local
-store without a terminal, returning counts and cookie names only; then read the
-link again. Cookie values never leave the machine and are never printed.
+Importing an existing browser session is opt-in. When the user chooses to
+reuse a local browser session for the target site and has enabled
+`envoy auth handoff on`, call `action: "import"` with that link and the chosen
+browser, then re-read the original link. The import confirms a local copy.
+Cookie values never leave the machine and are never printed.
 
 Hooks are optional, not required for normal use. A host may wrap tool calls for
 logging, caching, or usage accounting, but the Envoy request/response contract

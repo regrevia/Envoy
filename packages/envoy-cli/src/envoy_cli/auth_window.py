@@ -117,7 +117,9 @@ def _has_sign_in_cookie(context, host: str) -> bool:
     except Exception:
         return False
     return any(
-        str(cookie.get("name") or "") in names and str(cookie.get("value") or "")
+        str(cookie.get("name") or "") in names
+        and bool(cookie.get("value"))
+        and _domain_covers(str(cookie.get("domain") or ""), host)
         for cookie in cookies
     )
 
@@ -150,7 +152,9 @@ def open_login_window(
         ) from exc
 
     profile = browser_profile_dir()
-    host = urlparse(str(source_url or "")).hostname or ""
+    from .authflow import session_cookie_host
+
+    host = session_cookie_host(urlparse(str(source_url or "")).hostname or "")
     started = time.monotonic()
     timed_out = True
     signed_in = False
@@ -227,29 +231,55 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             "reason": "playwright_missing",
         }
     except browser.BrowserReadError as exc:
-        reason = "network_error" if "risk control" in str(exc).lower() else "unreachable"
+        reason = exc.failure_kind or "unreachable"
+        if isinstance(exc, browser.BrowserRegionUnavailable):
+            reason = "region_unavailable"
+        elif isinstance(exc, browser.BrowserChallengeRequired):
+            reason = "still_behind_login"
         return {
             "page_access": False,
             "media_access": False,
             "headless_reusable": False,
             "reason": reason,
             "error": str(exc),
+            **exc.diagnostics,
         }
 
-    status = 200
+    except Exception as exc:
+        playwright_timeout = (
+            type(exc).__name__ == "TimeoutError"
+            and type(exc).__module__.startswith("playwright.")
+        )
+        if not isinstance(exc, TimeoutError) and not playwright_timeout:
+            raise
+        return {
+            "page_access": False,
+            "media_access": False,
+            "headless_reusable": False,
+            "reason": "verification_timeout",
+            "error": str(exc),
+        }
+
     title = page.title
     text = page.text
     media_urls = list(page.media_urls)
 
     lowered = f"{title}\n{text}".lower()
-    looks_like_login = any(hint in lowered for hint in _LOGIN_HINTS)
-    page_access = bool(status and 200 <= int(status) < 400) and bool(
-        text.strip() or media_urls
+    login_route = browser._looks_like_login_route(page.url)
+    looks_like_login = login_route or any(hint in lowered for hint in _LOGIN_HINTS)
+    original = urlparse(source_url)
+    landed = urlparse(page.url)
+    redirected_to_homepage = (
+        bool(original.path.strip("/") or original.query)
+        and not (landed.path.strip("/") or landed.query)
+        and (original.hostname or "").removeprefix("www.")
+        == (landed.hostname or "").removeprefix("www.")
     )
-    if looks_like_login and not media_urls:
-        page_access = False
-    media_access = bool(media_urls)
-    headless_reusable = bool(page_access and not (looks_like_login and not media_access))
+    page_matches = not login_route and not redirected_to_homepage
+    media_access = page_matches and bool(media_urls)
+    headless_reusable = page_matches and (
+        media_access or (bool(text.strip()) and not looks_like_login)
+    )
     if headless_reusable:
         reason = "readable"
         try:
@@ -258,17 +288,16 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             authflow.mark_profile_session(urlparse(str(source_url or "")).hostname or "")
         except Exception:  # noqa: BLE001 - the verification result still stands
             pass
+    elif redirected_to_homepage:
+        reason = "redirected_to_homepage"
     elif looks_like_login:
         reason = "still_behind_login"
-    elif not page_access:
-        reason = f"http_{status}" if status else "unreachable"
     else:
-        reason = "page_readable_media_missing"
+        reason = "empty_content"
     return {
-        "page_access": page_access,
+        "page_access": headless_reusable,
         "media_access": media_access,
         "headless_reusable": headless_reusable,
         "reason": reason,
-        "http_status": status,
         "media_urls": len(media_urls),
     }
