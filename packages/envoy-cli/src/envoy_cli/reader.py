@@ -1703,7 +1703,9 @@ MARKETPLACE_BLOCK_MARKERS = (
 )
 
 
-def _challenge_suggests_marketplace_block(url: str, title: str, text: str) -> bool:
+def _challenge_suggests_marketplace_block(
+    url: str, title: str, text: str, *, headings: list[dict] | None = None
+) -> bool:
     """True when a marketplace answered with a risk-control shell.
 
     Xianyu and JD ship an app shell that a static fetch cannot render, and the
@@ -1717,7 +1719,10 @@ def _challenge_suggests_marketplace_block(url: str, title: str, text: str) -> bo
     if not is_marketplace_page(url):
         return False
     haystack = f"{title}\n{text}"
-    return any(marker in haystack for marker in MARKETPLACE_BLOCK_MARKERS)
+    return any(marker in haystack for marker in MARKETPLACE_BLOCK_MARKERS) or (
+        "请使用正常浏览器访问闲鱼" in text
+        and any(heading["text"] == "非法访问" for heading in (headings or [])[:3])
+    )
 
 
 def _read_with_isolated_browser(
@@ -11819,6 +11824,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                     dns_cache,
                     only_proxy=True,
                 )
+                browser_attempted = True
                 if proxy_page is not None:
                     final_url, html = proxy_page.url, proxy_page.html
                     browser_snapshot = proxy_page
@@ -11835,16 +11841,38 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                     )
                     text = _clean_text(parser.text_parts)
                     browser_error = None
-        if _challenge_suggests_marketplace_block(final_url, title, text):
+        marketplace_notice = _challenge_suggests_marketplace_block(
+            final_url, title, text, headings=parser.headings,
+        )
+        landing = urlparse(final_url)
+        landing_host = landing.hostname or ""
+        goofish_shell = (
+            (landing_host == "goofish.com" or landing_host.endswith(".goofish.com"))
+            and landing.path.rstrip("/") == "/item"
+            and title == "闲鱼 - 闲不住？上闲鱼！"
+            and not parser.headings
+            and len(text) < _THIN_PLATFORM_PAGE_CHARS
+            and " ".join(text.split()).startswith("登录 搜索 消息 ")
+            and "猜你喜欢" in text
+        )
+        if marketplace_notice or goofish_shell:
             return _blocked(
                 request,
-                ErrorCode.CHALLENGE_REQUIRED,
-                "The marketplace answered with its risk-control page instead of the "
-                "requested listing, so nothing on it describes an item. "
-                f"{browser_error or 'Reading it again later usually works.'}",
-                action_required=False,
+                ErrorCode.CHALLENGE_REQUIRED if marketplace_notice else ErrorCode.SOURCE_UNAVAILABLE,
+                (
+                    "The marketplace showed an access restriction instead of the requested listing."
+                    if marketplace_notice
+                    else "The Goofish item page only returned site navigation and recommendations."
+                ),
                 details=_browser_failure_details(
-                    browser_error, {"failure_kind": diagnosis.SOURCE_BLOCKED}
+                    browser_error,
+                    {
+                        "failure_kind": diagnosis.SOURCE_BLOCKED if marketplace_notice else diagnosis.SOURCE_UNAVAILABLE,
+                        "final_url": _redact_url(landing._replace(query="").geturl()),
+                        "final_page_kind": "marketplace_access_notice" if marketplace_notice else "marketplace_shell",
+                        "browser_attempted": browser_attempted,
+                        "reader": "isolated_chromium" if browser_used else "static_http",
+                    },
                 ),
                 page=browser_snapshot,
             )

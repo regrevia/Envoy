@@ -251,6 +251,12 @@ def test_a_marketplace_item_that_really_loaded_is_not_a_block():
         "闲鱼 - 商品详情",
         "Ninebot 平衡车 九成新，同城自提，价格可小刀。" * 8,
     )
+    assert not reader._challenge_suggests_marketplace_block(
+        "https://www.goofish.com/item?id=123456789",
+        "闲鱼 - 商品详情",
+        "二手小说，九成新，标价 20 元。",
+        headings=[{"text": "非法访问"}],
+    )
 
 
 def test_a_marketplace_sign_in_wall_says_the_sign_in_page_is_not_the_page():
@@ -336,3 +342,65 @@ def test_an_unknown_kind_still_yields_a_usable_answer():
     assert failure.kind == diagnosis.UNKNOWN
     assert "unexpected payload" in failure.summary
     assert failure.next_step
+
+
+def test_goofish_access_notice_in_a_heading_is_not_read_as_a_listing(monkeypatch):
+    from envoy_cli.browser import BrowserPage
+
+    share = "https://m.tb.cn/h.example"
+    landing = "https://h5.m.goofish.com/item?itemId=1104298365154&token=hidden"
+    html = (
+        "<title>闲鱼</title><h1>非法访问</h1>"
+        "<p>为了保障您的体验，请使用正常浏览器访问闲鱼~</p>"
+        "<nav>首页 手机数码 推荐分类</nav>"
+    )
+    page = BrowserPage(url=landing, title="闲鱼", text="", html=html)
+    _offline(monkeypatch, "<title>闲鱼分享</title><p>正在跳转</p>", browser=lambda *a, **k: (page, None))
+
+    payload = mcp._read_payload(reader._read_public_page_once(_request(share)))
+
+    assert payload["result"] == "blocked"
+    assert not payload.get("blocks")
+    assert payload["diagnosis"]["kind"] == "source_blocked"
+    assert not payload.get("needs_user_action")
+    error = payload["errors"][0]
+    assert not error.get("action_required")
+    assert error["details"]["final_url"] == "https://h5.m.goofish.com/item"
+    assert error["details"]["final_page_kind"] == "marketplace_access_notice"
+    assert error["details"]["browser_attempted"] is True
+    assert error["details"]["reader"] == "isolated_chromium"
+
+
+def test_goofish_item_navigation_shell_is_not_evidence_of_a_login_wall(monkeypatch):
+    from envoy_cli.browser import BrowserPage
+
+    url = "https://www.goofish.com/item?id=1104298365154"
+    title = "闲鱼 - 闲不住？上闲鱼！"
+    html = f"<title>{title}</title><div><p>登录</p><p>搜索</p><p>消息</p></div><section>猜你喜欢 手机数码</section>"
+    page = BrowserPage(url=url, title=title, text="", html=html)
+    _offline(monkeypatch, html, browser=lambda *a, **k: (page, None))
+
+    payload = mcp._read_payload(reader._read_public_page_once(_request(url)))
+
+    assert payload["result"] == "blocked"
+    assert not payload.get("blocks")
+    assert not payload.get("needs_user_action")
+    error = payload["errors"][0]
+    assert error["code"] == "source_unavailable"
+    assert error["details"]["final_page_kind"] == "marketplace_shell"
+    assert error["details"]["browser_attempted"] is True
+
+
+def test_goofish_listing_content_can_coexist_with_the_site_navigation(monkeypatch):
+    url = "https://www.goofish.com/item?id=1104298365154"
+    html = (
+        "<title>闲鱼 - 闲不住？上闲鱼！</title>"
+        "<div><p>登录</p><p>搜索</p><p>消息</p></div>"
+        "<h1>二手显示器</h1><p>标价 380 元，屏幕正常，支持同城自提。</p>"
+        "<aside>猜你喜欢 手机数码</aside>"
+    )
+    _offline(monkeypatch, html)
+
+    response = reader._read_public_page_once(_request(url))
+    assert response.result.value in {"ready", "partial"}
+    assert any("380 元" in str(block.content) for block in response.blocks)

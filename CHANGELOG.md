@@ -4,6 +4,8 @@
 
 ### 中文
 
+- 闲鱼商品链接落到「非法访问」提示或只含站点导航的空壳时，返回结构化失败并记录落地页与浏览器回退情况。
+
 - 登录交接默认打开站点自己的浏览器窗口。扫码模式只截取二维码，原链接复检通过后才报告可续读。
 - 批次按站点暂停。不同站点可以并行读取，同一站点首条链接触发登录墙后，余下条目等待登录。
 - 补齐 YouTube 移动链接和直播分享路径、TikTok 站内短链。TikTok 明确报告地区限制时，读取结果会标明来源不可用。
@@ -32,6 +34,8 @@
   判定口径在 `platforms.read_support_verdict()`。
 
 ### English
+
+- Goofish listing reads report a structured failure when the site serves an access notice or navigation-only shell, with the landing page and browser fallback recorded.
 
 - Sign-in opens the site's own browser window by default. QR mode captures the code, and the original link is checked before the read can resume.
 - Batch reads can run across sites in parallel. If a site's first read hits a sign-in wall, its remaining items wait for sign-in.
