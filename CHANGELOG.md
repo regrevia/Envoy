@@ -4,6 +4,14 @@
 
 ### 中文
 
+- MCP 桥接接受省略、`null` 或空白的 `request_id`：这三种写法都表示「由 Envoy 生成」，
+  不再被当成缺少必填字段。此前按工具声明办事的宿主会收到
+  `-32602 Input should be a valid string`，或整个工具调用以
+  `Internal error while handling MCP tool call` 失败。改动落在三处：
+  `ContractModel` 的 before 校验器把缺省/`null`/空白补成 `uuid4().hex`；
+  `mcp._server_arguments()` 只把真正的字符串透传；八个工具声明把 `request_id`
+  公布为可选（`["string", "null"]`，1–128 字符），任何 `required` 都不含它。
+
 - 闲鱼商品链接落到「非法访问」提示或只含站点导航的空壳时，返回结构化失败并记录落地页与浏览器回退情况。
 
 - 登录交接默认打开站点自己的浏览器窗口。扫码模式只截取二维码，原链接复检通过后才报告可续读。
@@ -34,6 +42,15 @@
   判定口径在 `platforms.read_support_verdict()`。
 
 ### English
+
+- The MCP bridge accepts an omitted, `null`, or blank `request_id`: all three mean
+  "Envoy mints one" instead of reading as a missing required field. A host that
+  obeyed the tool declaration used to get `-32602 Input should be a valid string`,
+  or the whole call failed as `Internal error while handling MCP tool call`. The
+  fix lands in three places: a `ContractModel` before-validator fills a missing,
+  `null`, or blank id with `uuid4().hex`; `mcp._server_arguments()` passes through
+  only a real string; and the eight tool declarations publish `request_id` as
+  optional (`["string", "null"]`, 1–128 characters), with no `required` naming it.
 
 - Goofish listing reads report a structured failure when the site serves an access notice or navigation-only shell, with the landing page and browser fallback recorded.
 

@@ -209,6 +209,49 @@ def test_mcp_replay_dispatches_bounded_request_to_new_session(monkeypatch, capsy
     assert observed["session_id"] == "session-new"
 
 
+def test_mcp_server_arguments_never_reject_a_missing_or_null_request_id():
+    from envoy_cli import mcp
+
+    # A host that follows the published schema may omit request_id or send null.
+    # Both mean "Envoy mints one"; an explicit id is passed through untouched so
+    # the receipt still echoes what the caller chose.
+    for name in (
+        "envoy_read",
+        "envoy_read_local_video",
+        "envoy_expand",
+        "envoy_search",
+        "envoy_replay",
+        "envoy_observe",
+        "envoy_visual_history",
+    ):
+        minted = mcp._server_arguments(name, {"request_id": None})
+        assert isinstance(minted["request_id"], str) and minted["request_id"]
+        assert mcp._server_arguments(name, {})["request_id"]
+        assert mcp._server_arguments(name, {"request_id": "  "})["request_id"].strip()
+        assert mcp._server_arguments(name, {"request_id": "mine"})["request_id"] == "mine"
+
+    # envoy_verify has no request envelope in its schema, so it is validated by
+    # its own model rather than by the argument preparation above.
+    assert mcp.EvidenceCheckRequest.model_validate({"material_id": "mat-1"}).request_id
+
+
+def test_mcp_request_models_fill_request_id_and_echo_a_supplied_one():
+    from envoy_cli import mcp
+
+    read = mcp.ReadRequest.model_validate({"source": {"url": "https://example.org/"}})
+    assert 1 <= len(read.request_id) <= 128
+
+    read = mcp.ReadRequest.model_validate(
+        {"request_id": None, "source": {"url": "https://example.org/"}}
+    )
+    assert 1 <= len(read.request_id) <= 128
+
+    read = mcp.ReadRequest.model_validate(
+        {"request_id": "caller-1", "source": {"url": "https://example.org/"}}
+    )
+    assert read.request_id == "caller-1"
+
+
 def test_mcp_local_video_read_forwards_selected_path_and_goal(monkeypatch, tmp_path, capsys):
     from envoy_cli import mcp
 
@@ -955,13 +998,16 @@ def test_mcp_bridge_modern_tools_list_requires_metadata_and_is_cacheable(monkeyp
     for undeclared in (
         "idempotency_key",
         "protocol_version",
-        "request_id",
         "session_id",
         "budget",
         "ocr_language",
         "scope",
     ):
         assert undeclared not in read_schema["properties"]
+    # request_id is declared because the caller may supply one; it is never
+    # required, and omitting it (or sending null) mints one server-side.
+    assert "request_id" not in read_schema["required"]
+    assert read_schema["properties"]["request_id"]["type"] == ["string", "null"]
     assert "frames" in read_schema["properties"]["host_capabilities"]["properties"]["video_input"]["enum"]
     assert "persistent" in read_schema["properties"]["retention"]["properties"]["raw_media"]["enum"]
     declared_bytes = len(json.dumps(first["result"]["tools"], ensure_ascii=False).encode())

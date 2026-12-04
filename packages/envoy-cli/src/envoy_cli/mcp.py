@@ -185,6 +185,18 @@ _READ_VISUAL_PROPERTIES = {
     },
 }
 
+# Every model-backed tool mints a request id when the host omits it or sends
+# null, so the schema publishes it as optional with the same bounds the model
+# enforces. Publishing it required would make a schema-obeying host and the
+# request model disagree, which is what happens when a tool call is refused
+# before Envoy ever sees it.
+REQUEST_ID_PROPERTY = {
+    "type": ["string", "null"],
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional correlation id; omit or send null and Envoy mints one.",
+}
+
 READ_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
@@ -210,6 +222,7 @@ READ_SCHEMA = {
             "type": "string",
             "description": "What the user needs from this source; scopes what is returned.",
         },
+        "request_id": REQUEST_ID_PROPERTY,
         **_READ_SCOPE_PROPERTIES,
         **_READ_VISUAL_PROPERTIES,
     },
@@ -226,6 +239,7 @@ LOCAL_VIDEO_SCHEMA = {
             "description": "Required: a retry with the same key replays one ASR run.",
         },
         "goal": {"type": "string"},
+        "request_id": REQUEST_ID_PROPERTY,
         **_READ_SCOPE_PROPERTIES,
         **_READ_VISUAL_PROPERTIES,
     },
@@ -239,6 +253,7 @@ EXPAND_SCHEMA = {
         "material_id": {"type": "string"},
         "offset": {"type": "integer", "minimum": 0, "description": "coverage.next_offset"},
         "max_chars": {"type": "integer", "minimum": 128, "maximum": 100000},
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -251,6 +266,7 @@ SEARCH_SCHEMA = {
         "query": {"type": "string"},
         "max_results": {"type": "integer", "minimum": 1, "maximum": 20},
         "max_chars": {"type": "integer", "minimum": 128, "maximum": 20000},
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -276,6 +292,7 @@ REPLAY_SCHEMA = {
         },
         "source_session_id": {"type": ["string", "null"]},
         "max_chars": {"type": "integer", "minimum": 256, "maximum": 100000},
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -297,6 +314,7 @@ OBSERVE_VISUAL_SCHEMA = {
                 "answering from a different process or surface."
             ),
         },
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -371,6 +389,7 @@ EVIDENCE_CHECK_SCHEMA = {
         "material_id": {"type": "string"},
         "block_id": {"type": "string"},
         "quote": {"type": "string"},
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -383,6 +402,7 @@ VISUAL_HISTORY_SCHEMA = {
         "resource_id": {"type": ["string", "null"]},
         "max_items": {"type": "integer", "minimum": 1, "maximum": 16},
         "max_chars": {"type": "integer", "minimum": 128, "maximum": 20000},
+        "request_id": REQUEST_ID_PROPERTY,
     },
 }
 
@@ -2843,7 +2863,11 @@ def _server_arguments(name: str, arguments: dict) -> dict:
         version_field = model.model_fields.get("protocol_version")
         default_version = getattr(version_field, "default", PROTOCOL_VERSION)
         prepared.setdefault("protocol_version", default_version)
-        prepared.setdefault("request_id", f"mcp-{uuid.uuid4().hex}")
+        # A host that follows the advertised schema may send `request_id` as
+        # `null` or omit it; both mean "Envoy mints one". Only a real string is
+        # passed through, so `None` can never reach a required `str` field.
+        if not isinstance(prepared.get("request_id"), str) or not prepared["request_id"].strip():
+            prepared["request_id"] = f"mcp-{uuid.uuid4().hex}"
         for field in _SERVER_FILLED_FIELDS:
             if field in fields:
                 prepared.setdefault(field, None)

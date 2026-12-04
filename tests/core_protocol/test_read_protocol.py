@@ -49,11 +49,23 @@ def test_read_protocol_models_validate_and_roundtrip_article_blocks():
     assert restored.result == "ready"
 
 
+def test_read_protocol_accepts_a_request_without_a_request_id_and_mints_one():
+    from envoy_core.schemas.read_v1 import ReadRequest
+
+    request = ReadRequest.model_validate({"source": {"url": "https://example.org/"}})
+
+    assert 1 <= len(request.request_id) <= 128
+    assert request.request_id == request.request_id.strip()
+
+
 def test_read_protocol_rejects_unversioned_requests_and_invalid_image_coordinates():
     from envoy_core.schemas.read_v1 import ImageRegionLocator, ReadRequest
 
     with pytest.raises(ValidationError):
-        ReadRequest.model_validate({"source": {"url": "https://example.org/"}})
+        ReadRequest.model_validate({
+            "protocol_version": "envoy.read/2",
+            "source": {"url": "https://example.org/"},
+        })
 
     with pytest.raises(ValidationError):
         ImageRegionLocator(

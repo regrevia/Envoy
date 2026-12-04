@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import uuid
+
 from datetime import datetime
 from enum import Enum
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 PROTOCOL_VERSION = "envoy.read/1"
@@ -12,6 +14,21 @@ PROTOCOL_VERSION = "envoy.read/1"
 
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("request_id", mode="before", check_fields=False)
+    @classmethod
+    def _mint_missing_request_id(cls, value: object) -> object:
+        """Treat an absent, null, or blank request id as "Envoy mints one".
+
+        A host that follows the published schema may omit the field, send null,
+        or send an empty string; all three mean the same thing and none of them
+        is a caller error, so the request id is filled before type checking
+        instead of being rejected as a missing required string.
+        """
+
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return uuid.uuid4().hex
+        return value
 
 
 class SourceKind(str, Enum):
@@ -192,7 +209,7 @@ class HostCapabilities(ContractModel):
 
 class ReadRequest(ContractModel):
     protocol_version: Literal["envoy.read/1"] = PROTOCOL_VERSION
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     idempotency_key: Optional[str] = Field(default=None, max_length=256)
     session_id: Optional[str] = Field(default=None, max_length=128)
     source: SourceRef
@@ -211,7 +228,7 @@ class ReadRequest(ContractModel):
 
 class LocalVideoReadRequest(ContractModel):
     protocol_version: Literal["envoy.read/1"] = PROTOCOL_VERSION
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     idempotency_key: Optional[str] = Field(default=None, max_length=256)
     session_id: Optional[str] = Field(default=None, max_length=128)
     path: str = Field(min_length=1, max_length=8192)
@@ -224,7 +241,7 @@ class LocalVideoReadRequest(ContractModel):
 
 class ExpandRequest(ContractModel):
     protocol_version: Literal["envoy.read/1"] = PROTOCOL_VERSION
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: str = Field(pattern=r"^mat-[a-f0-9]{24}$")
     session_id: Optional[str] = Field(default=None, max_length=128)
     offset: int = Field(default=0, ge=0)
@@ -237,7 +254,7 @@ class ExpandRequest(ContractModel):
 
 class MaterialReplayRequest(ContractModel):
     protocol_version: Literal["envoy.read/1"] = PROTOCOL_VERSION
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: str = Field(pattern=r"^mat-[a-f0-9]{24}$")
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     source_session_id: Optional[str] = Field(default=None, max_length=128)
@@ -260,7 +277,7 @@ class MaterialReplayRequest(ContractModel):
 
 class VisualObservationRequest(ContractModel):
     protocol_version: Literal["envoy.observe/1"] = "envoy.observe/1"
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: Optional[str] = Field(default=None, pattern=r"^mat-[a-f0-9]{24}$")
     session_id: Optional[str] = Field(default=None, max_length=128)
     source_url: Optional[str] = Field(default=None, max_length=8192)
@@ -272,7 +289,7 @@ class VisualObservationRequest(ContractModel):
 
 class VisualObservationHistoryRequest(ContractModel):
     protocol_version: Literal["envoy.observe/1"] = "envoy.observe/1"
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: str = Field(pattern=r"^mat-[a-f0-9]{24}$")
     session_id: Optional[str] = Field(default=None, max_length=128)
     resource_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
@@ -282,7 +299,7 @@ class VisualObservationHistoryRequest(ContractModel):
 
 class MaterialSearchRequest(ContractModel):
     protocol_version: Literal["envoy.search/1"] = "envoy.search/1"
-    request_id: str = Field(min_length=1, max_length=128)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: str = Field(pattern=r"^mat-[a-f0-9]{24}$")
     session_id: Optional[str] = Field(default=None, max_length=128)
     query: str = Field(min_length=1, max_length=5000)
@@ -524,6 +541,7 @@ class Need(ContractModel):
 class EvidenceCheckRequest(ContractModel):
     """Ask whether one cited piece of material still resolves on this machine."""
 
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=1, max_length=128)
     material_id: str = Field(min_length=1, max_length=256)
     block_id: Optional[str] = Field(default=None, max_length=256)
     quote: Optional[str] = Field(default=None, max_length=4000)
