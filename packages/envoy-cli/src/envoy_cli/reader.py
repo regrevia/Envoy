@@ -3808,9 +3808,13 @@ def _serialize_read_request(function):
                 return execute()
             from .operations import OperationConflict, run_idempotent
 
+            # `goal` is a reading instruction the host supplies for the same
+            # source, not part of what is being read: hashing it in made a
+            # second read of one source under a different instruction look like
+            # a different operation and collide with the first record.
             fingerprint_payload = request.model_dump(
                 mode="json",
-                exclude={"request_id", "session_id", "idempotency_key"},
+                exclude={"request_id", "session_id", "idempotency_key", "goal"},
             )
             fingerprint = hashlib.sha256(json.dumps(
                 fingerprint_payload,

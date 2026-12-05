@@ -99,7 +99,50 @@ def test_chinese_path_with_spaces_is_read_as_a_pdf(tmp_path):
     assert request.source.url.startswith("file://")
 
 
-def test_windows_file_url_loses_the_url_only_leading_slash():
+def test_a_local_read_key_covers_the_shape_of_the_read_not_the_goal(tmp_path):
+    """A second read of one file must not collide with its own earlier record.
+
+    The operation ledger compares the request fields it was called with, so a key
+    minted from the file identity alone made any second read of that file a
+    conflict ("operation_id was already used for different input"). The derived
+    key therefore also covers the fields that decide how much work the read does.
+    The goal decides none of that, so it stays out and a new reading instruction
+    still replays the evidence already produced.
+    """
+
+    from envoy_cli import local_source, mcp
+
+    path = tmp_path / "report.pdf"
+    path.write_bytes(_build_pdf(["Key shape"]))
+    source = {"source": {"url": path.as_uri()}}
+
+    def key(**extra):
+        return local_source.local_read_request(
+            {**source, **extra}, str(path), kind="document",
+        ).idempotency_key
+
+    plain = key(goal="summarise")
+    assert key(goal="summarise") == plain
+    assert key(goal="list the requirements") == plain
+    assert key() == plain
+
+    assert key(scope={"kind": "range", "page_start": 1, "page_end": 2}) != plain
+    assert key(budget={"max_work_seconds": 60}) != plain
+    assert key(retention={"derived_ttl_seconds": 3_600}) != plain
+    assert key(host_capabilities={"image_input": "inline"}) != plain
+
+    # Both local entry points derive the same key for the same read, so a file
+    # reached through `envoy_read` and through `envoy_read_local_video` shares
+    # one ledger record instead of racing itself.
+    assert mcp._local_video_arguments(
+        {"goal": "summarise", "budget": {"max_work_seconds": 60}}, str(path),
+    )["idempotency_key"] == key(budget={"max_work_seconds": 60})
+
+    # A supplied key is still authoritative and never rewritten.
+    assert key(idempotency_key="caller-chosen") == "caller-chosen"
+
+
+
     from envoy_cli import mcp
 
     assert mcp._local_source_path({

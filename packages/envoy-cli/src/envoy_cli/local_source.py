@@ -17,6 +17,7 @@ an unknown local type becomes a blocked response that names the boundary.
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -205,6 +206,48 @@ def _local_file_identity(path: str | Path) -> str:
     return digest.hexdigest()[:32]
 
 
+# Fields left out of the request shape. A local file has exactly one byte
+# identity, so a key minted from that identity alone is the same string for
+# every read of the file, while the operation ledger compares the request
+# fields it was called with: a second read of the same file under a different
+# page range or budget was refused with OperationConflict ("operation_id was
+# already used for different input") instead of doing the work. The derived key
+# therefore also carries the shape of the request.
+#
+# `goal` is left out because it is a host-side reading instruction that changes
+# no work; `request_id`, `session_id` and `idempotency_key` are per-call
+# addresses rather than input; `material_id` names material that already exists,
+# which is what a relabel of the same file would be, not a new read of it.
+_LOCAL_SHAPE_EXCLUDED = frozenset({
+    "protocol_version",
+    "path",
+    "source",
+    "material_id",
+    "idempotency_key",
+    "request_id",
+    "session_id",
+    "source_session_id",
+    "goal",
+    "trace",
+})
+
+
+def local_request_shape(arguments: dict) -> str:
+    """Hash the parts of a local read that decide how much work it does."""
+
+    shape = {
+        key: value
+        for key, value in arguments.items()
+        if key not in _LOCAL_SHAPE_EXCLUDED and value not in (None, "", [], {})
+    }
+    return hashlib.sha256(json.dumps(
+        shape,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+
+
 def local_read_request(arguments: dict, path: str, *, kind: str) -> ReadRequest:
     """Turn one `envoy_read` call with a local path into a ReadRequest."""
 
@@ -217,7 +260,9 @@ def local_read_request(arguments: dict, path: str, *, kind: str) -> ReadRequest:
     }
     converted.pop("material_id", None)
     if not converted.get("idempotency_key"):
-        converted["idempotency_key"] = f"local-{_local_file_identity(path)}"
+        converted["idempotency_key"] = (
+            f"local-{_local_file_identity(path)}-{local_request_shape(converted)}"
+        )
     if not converted.get("request_id"):
         converted["request_id"] = f"local-{_local_file_identity(path)[:16]}"
     return ReadRequest.model_validate(converted)

@@ -49,6 +49,7 @@ from .tasks import TaskError, handle as handle_task
 from .local_source import (
     classify_local_source,
     local_read_request,
+    local_request_shape,
     read_local_pdf,
 )
 from .local_video import read_local_video
@@ -200,7 +201,7 @@ REQUEST_ID_PROPERTY = {
 READ_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
-    "required": ["source", "goal"],
+    "required": ["source"],
     "properties": {
         "source": {
             "type": "object",
@@ -231,12 +232,12 @@ READ_SCHEMA = {
 LOCAL_VIDEO_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
-    "required": ["path", "idempotency_key"],
+    "required": ["path"],
     "properties": {
         "path": {"type": "string", "description": "Local video or audio file path."},
         "idempotency_key": {
-            "type": "string",
-            "description": "Required: a retry with the same key replays one ASR run.",
+            "type": ["string", "null"],
+            "description": "Optional: a retry with the same key replays one ASR run; Envoy derives one from the file identity when omitted.",
         },
         "goal": {"type": "string"},
         "request_id": REQUEST_ID_PROPERTY,
@@ -436,8 +437,9 @@ TOOLS = [
         "name": "envoy_read_local_video",
         "description": (
             "Read a user-selected local video file with bounded local Whisper ASR "
-            "and optional timestamped frames. Requires explicit idempotency_key "
-            "for crash recovery. Never transmits the source file; its absolute "
+            "and optional timestamped frames. A supplied idempotency_key replays "
+            "one ASR run on retry; omit it and Envoy derives a stable one from the "
+            "file identity. Never transmits the source file; its absolute "
             "path is not returned. Envoy extracts evidence and does not interpret it."
         ),
         "inputSchema": LOCAL_VIDEO_SCHEMA,
@@ -2087,7 +2089,14 @@ def _local_video_arguments(read_arguments: dict, path: str) -> dict:
     converted = {key: value for key, value in read_arguments.items() if key in allowed}
     converted["path"] = path
     if not converted.get("idempotency_key"):
-        converted["idempotency_key"] = f"local-{_local_file_identity(path)}"
+        # The key covers the file *and* the request shape: the ledger compares
+        # request fields, so a file-only key made a second read of the same file
+        # under a different scope or budget collide with its own earlier record
+        # instead of running. `goal` is not part of the shape, so changing the
+        # reading instruction still replays the transcript already produced.
+        converted["idempotency_key"] = (
+            f"local-{_local_file_identity(path)}-{local_request_shape(converted)}"
+        )
     return converted
 
 

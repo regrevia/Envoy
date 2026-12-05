@@ -720,7 +720,9 @@ When the user provides a local video file, call `envoy_read` with
 also exposes `envoy_read_local_video`, and CLI-only flows can send an `envoy.read/1` request to
 `envoy read-local-video --request-json -` with the local file in the top-level
 `path` field (not `source.url`). Supply the
-user-selected path, goal, and a stable `idempotency_key`. Set
+user-selected path and goal. `idempotency_key` is optional: omit it and Envoy
+derives a stable one from the file and the shape of the read, so a read that
+repeats an earlier one replays its ASR run instead of repeating it. Set
 `scope.include_visual: true` only when frame inspection is relevant and the
 host can inspect local image resources. Envoy probes the local file, runs
 bounded on-device Whisper when available, and can return timestamped frames.
@@ -752,8 +754,13 @@ claim that the link identifies the local file. Keep their source locators and
 coverage separate, then combine their evidence in the host response only when
 the user's request calls for comparison or synthesis. Retry a long read with
 the same `idempotency_key`; Envoy replays completed evidence within its
-retention lease rather than repeating ASR. If the evidence lease has expired,
-Envoy reports that and the host may begin a new read with a new operation key.
+retention lease rather than repeating ASR. The derived key covers the file and
+the shape of the read — page or time range, budget, host capabilities — but not
+the goal, so changing the goal on the same file still replays the transcript,
+while a read that asks for a different range or budget runs as its own
+operation. A changed file (different content hash, size or mtime) also starts a
+new operation. If the evidence lease has expired, Envoy reports that and the
+host may begin a new read with a new operation key.
 If the process stopped after material persistence but before the operation
 ledger was finalized, the same key lets Envoy recover that material without
 re-fetching or re-running local ASR. Do not rotate the key merely because the

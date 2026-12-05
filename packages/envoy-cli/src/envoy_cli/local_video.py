@@ -282,9 +282,14 @@ def read_local_video(request: LocalVideoReadRequest) -> ReadResponse:
         )
     source_url = _source_url(path, digest)
     internal = _as_read_request(request, source_url)
+    # The operation id handed to the ledger is derived from the file identity, so
+    # it is the same string for every read of this file. The goal therefore
+    # cannot be part of the fingerprint: it is a host-side reading instruction
+    # that changes nothing about a local file's transcript, and hashing it in
+    # made a second read of the same file under a different goal collide with
+    # its own earlier record instead of replaying the ASR run.
     fingerprint = hashlib.sha256("\0".join((
         digest,
-        request.goal,
         request.scope.model_dump_json(),
         request.budget.model_dump_json(),
         request.retention.model_dump_json(),

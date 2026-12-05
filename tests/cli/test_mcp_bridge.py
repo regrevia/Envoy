@@ -67,7 +67,10 @@ def test_mcp_bridge_initialize_and_list_tools(monkeypatch, capsys):
     assert "needs_host response is a handoff, not a terminal state" in tools["envoy_read"]["description"]
     assert "inspect every" in tools["envoy_read"]["description"]
     assert "one observation per inspected resource" in tools["envoy_observe"]["description"]
-    assert "idempotency_key" in tools["envoy_read_local_video"]["inputSchema"]["required"]
+    # The key is opt-in: an ASR run is replayed under it, and Envoy derives a
+    # stable one from the file identity when the caller sends none, so requiring
+    # it only made a plain local read impossible to state.
+    assert tools["envoy_read_local_video"]["inputSchema"]["required"] == ["path"]
     # A string match proves the words are in the material, never that they back
     # the claim, so the tool must say the semantic half stays unjudged.
     assert "not_evaluated" in tools["envoy_verify"]["description"]
@@ -990,7 +993,9 @@ def test_mcp_bridge_modern_tools_list_requires_metadata_and_is_cacheable(monkeyp
     # that only lived in prose was not discoverable (a model read the text-only
     # reply as "Envoy cannot see video" and opened the page in its own browser).
     assert len(json.dumps(read_schema)) < 2400
-    assert read_schema["required"] == ["source", "goal"]
+    # goal is a host-side reading instruction, not part of the request prefix a
+    # caller must state, and the model defaults it to "".
+    assert read_schema["required"] == ["source"]
     assert "video" in read_schema["properties"]["source"]["properties"]["kind"]["enum"]
     assert "start_seconds" in read_schema["properties"]
     assert "end_seconds" in read_schema["properties"]

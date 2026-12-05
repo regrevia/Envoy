@@ -123,6 +123,66 @@ def test_local_video_idempotency_retries_without_running_asr_twice(tmp_path, mon
     ) is not None
 
 
+def test_local_video_second_goal_replays_instead_of_conflicting(tmp_path, monkeypatch):
+    """A second read of the same file must not collide with its own record.
+
+    The ledger id is derived from the file identity, so it is identical for
+    every read of that file. The goal is a host-side reading instruction the
+    local pipeline never consults, so it cannot be part of the fingerprint:
+    hashing it in raised OperationConflict ("operation_id was already used for
+    different input") on the second goal instead of replaying the ASR run.
+    """
+    from envoy_cli import local_video, reader
+    from envoy_core.schemas.read_v1 import LocalVideoReadRequest
+
+    video_file = tmp_path / "goals.mp4"
+    video_file.write_bytes(b"same-file-different-goal")
+    calls = []
+    monkeypatch.setenv("ENVOY_LOCAL_DATA_DIR", str(tmp_path / "materials"))
+    monkeypatch.setattr(local_video, "probe_video_stream", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(local_video, "probe_media_duration", lambda *_args, **_kwargs: 5.0)
+    monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
+        "ffmpeg": "/usr/bin/ffmpeg",
+        "ffprobe": "/usr/bin/ffprobe",
+        "asr_installed": True,
+        "asr_model_available": True,
+        "asr_model": "base",
+    })
+    monkeypatch.setattr(local_video, "transcribe_audio_file", lambda *_args, **_kwargs: (
+        calls.append("asr") or {
+            "status": "success",
+            "language": "en",
+            "model": "base",
+            "duration_seconds": 5,
+            "segments": [{"start": 0, "end": 1, "text": "One transcript."}],
+        }
+    ))
+    monkeypatch.setattr(reader, "_material_root", lambda: tmp_path / "materials")
+
+    # envoy_read mints this key from the file identity, so it is the same string
+    # for every read of the file; that identity is what makes the collision reach
+    # the ledger.
+    key = "local-0123456789abcdef0123456789abcdef"
+    first = local_video.read_local_video(LocalVideoReadRequest.model_validate({
+        "request_id": "local-goal-first",
+        "idempotency_key": key,
+        "path": str(video_file),
+        "goal": "summarise the role",
+    }))
+    second = local_video.read_local_video(LocalVideoReadRequest.model_validate({
+        "request_id": "local-goal-second",
+        "idempotency_key": key,
+        "path": str(video_file),
+        "goal": "list the requirements",
+    }))
+
+    assert calls == ["asr"]
+    assert first.result == ReadResult.READY
+    assert second.result == ReadResult.READY
+    assert second.blocks == first.blocks
+    assert second.session_id is None
+
+
 def test_local_video_rejects_symlinks_and_files_over_input_budget(tmp_path):
     from envoy_core.schemas.read_v1 import LocalVideoReadRequest
 

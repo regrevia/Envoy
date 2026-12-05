@@ -12,6 +12,23 @@
   `mcp._server_arguments()` 只把真正的字符串透传；八个工具声明把 `request_id`
   公布为可选（`["string", "null"]`，1–128 字符），任何 `required` 都不含它。
 
+- 工具声明的 `required` 不再和 pydantic 模型互相矛盾：`envoy_read` 只要
+  `source`（`goal` 在模型里默认 `""`，是宿主的阅读指令而不是调用方必须写出的
+  请求前缀），`envoy_read_local_video` 只要 `path`（`idempotency_key` 在模型里
+  默认 `None`，Envoy 会从文件身份派生一个稳定的键）。按旧声明办事的宿主此前会把
+  「本地读一段视频」写成一次无法通过的调用。
+
+- 同一个本地文件换一种读法再读一次，不再撞成
+  `invalid_request: operation_id was already used for different input`。派生键曾只由
+  文件身份（内容哈希、大小、mtime）决定，同一个文件在操作台账里恒为同一个 id，而指纹
+  覆盖请求字段，于是第二次读必然与自己的旧记录冲突——换 `goal`、换页码或时间区间、
+  换 `budget`、换 `host_capabilities` 都会命中。现在 `local_source.local_request_shape()`
+  把「决定这次读多少活」的字段哈希进派生键（`local-<文件身份>-<12 位形状哈希>`），
+  `local_read_request()` 与 `mcp._local_video_arguments()` 共用它；`goal`、`path`、
+  `source`、`request_id`、`session_id` 不参与形状，因为这些都不改变工作量。同一文件、
+  同一种读法仍然复用上一次的转写；`goal` 属于宿主侧阅读指令，`local_video.read_local_video()`
+  与 `reader._serialize_read_request()` 的指纹也一并去掉它。
+
 - 闲鱼商品链接落到「非法访问」提示或只含站点导航的空壳时，返回结构化失败并记录落地页与浏览器回退情况。
 
 - 登录交接默认打开站点自己的浏览器窗口。扫码模式只截取二维码，原链接复检通过后才报告可续读。
@@ -51,6 +68,29 @@
   `null`, or blank id with `uuid4().hex`; `mcp._server_arguments()` passes through
   only a real string; and the eight tool declarations publish `request_id` as
   optional (`["string", "null"]`, 1–128 characters), with no `required` naming it.
+
+- Published `required` lists no longer contradict the pydantic models:
+  `envoy_read` requires only `source` (`goal` defaults to `""` in the model and is
+  a host-side reading instruction, not part of the request prefix a caller must
+  state), and `envoy_read_local_video` requires only `path` (`idempotency_key`
+  defaults to `None`, and Envoy derives a stable one from the file identity). A
+  host that obeyed the old declarations could not phrase a plain local read at
+  all.
+
+- Reading the same local file a second, different way no longer fails as
+  `invalid_request: operation_id was already used for different input`. The
+  derived key used to be a function of the file identity alone (content hash,
+  size, mtime), so one file mapped to one ledger id, while the fingerprint
+  covered the request fields — so the second read always collided with its own
+  earlier record. A changed `goal`, page or time range, `budget`, or
+  `host_capabilities` all hit it. `local_source.local_request_shape()` now hashes
+  the fields that decide how much work a read does into the derived key
+  (`local-<file identity>-<12-char shape hash>`), and both
+  `local_read_request()` and `mcp._local_video_arguments()` use it. `goal`,
+  `path`, `source`, `request_id` and `session_id` stay out of the shape because
+  none of them changes the work. The same file read the same way still replays
+  the earlier transcript, and `goal` is also out of the fingerprint in
+  `local_video.read_local_video()` and `reader._serialize_read_request()`.
 
 - Goofish listing reads report a structured failure when the site serves an access notice or navigation-only shell, with the landing page and browser fallback recorded.
 
