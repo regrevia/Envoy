@@ -627,10 +627,10 @@ function Confirm-Health {
     }
     try {
         $raw = & $binary doctor --json 2>$null
-        $data = $raw | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $raw) { throw "doctor failed" }
+        $data = $raw | ConvertFrom-Json -ErrorAction Stop
     } catch {
-        Write-Host "envoy install: envoy doctor did not answer; run it yourself if the first read fails" -ForegroundColor Yellow
-        return
+        Stop-Install "install incomplete: could not read runtime health; run envoy doctor --json"
     }
     $version = if ($data.cli_version) { $data.cli_version } elseif ($data.version) { $data.version } else { "unknown" }
     $protocol = if ($data.protocol_version) { $data.protocol_version } else { "unknown" }

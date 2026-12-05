@@ -206,13 +206,13 @@ approval is not persisted to disk, so `envoy hook status --host codex` reports
 默认是完整档：runtime、Chromium 与 Whisper `base` 权重一次装齐，≈1.0 GB（英文一句话：
 the default profile is `full` — runtime, Chromium and the Whisper `base` weights,
 about 1.0 GB downloaded once — pass `--profile minimal` for the runtime alone,
-about 178 MB），装完
-全部能力离线可用，第一次读不再等下载。CI 与容器选 `minimal`，装完只有 runtime，
+about 178 MB）。
+首次读取时已备好浏览器和转写模型；扫描 PDF 渲染和图片 OCR 另有可选依赖。CI 与容器选 `minimal`，装完只有 runtime，
 Chromium 与权重由缺失时报错里的命令取回。
 
 | 档位 | 装什么 | 大致体积 | 适合 |
 | --- | --- | --- | --- |
-| `full` 完整（默认） | runtime + Chromium + Whisper `base`：普通网页与 PDF 之外，需要渲染的页面、视频页、字幕、语音、无字幕视频都能处理 | 178 + 683 + 141 MB ≈ 1.0 GB | 装完不再下载，全部能力离线可用 |
+| `full` 完整（默认） | runtime + Chromium + Whisper `base`：普通网页与 PDF 之外，需要渲染的页面、视频页、字幕、语音、无字幕视频都能处理 | 178 + 683 + 141 MB ≈ 1.0 GB | 首次使用时已备好浏览器和转写模型 |
 | `standard` 标准 | runtime + Chromium：再加必须渲染的页面、视频页 | 178 + 683 MB ≈ 860 MB | 只用网页能力，不需要转写 |
 | `minimal` 简洁 | 只有 runtime：读普通网页、PDF、图片 | 178 MB | CI / 容器，愿意首次需要时再下载 |
 
@@ -257,8 +257,7 @@ Whisper `base` 的 GGML 权重 141 MB 按官方发布体积（147,951,465 字节
 
 English: the installer takes `--profile minimal|standard|full` (`ENVOY_PROFILE` is
 the same knob) and defaults to `full` — runtime, Chromium and the Whisper `base`
-weights, about 1.0 GB (178 + 683 + 141 MB), so every capability works offline and
-nothing downloads on first use. `minimal` is the runtime alone, about 178 MB, for
+weights, about 1.0 GB (178 + 683 + 141 MB), with the browser and local transcription model ready on first use. `minimal` is the runtime alone, about 178 MB, for
 CI and containers: the first page that needs rendering names `envoy browser setup`
 (a one-time ~683 MB Chromium download) and the first transcript names
 `envoy asr install --model base` (~141 MB of GGML weights on a whisper.cpp

@@ -25,7 +25,8 @@ fake_envoy() {
 #!/bin/sh
 case "\$1" in
   --version) echo "envoy $2" ;;
-  doctor) printf '{"cli_version":"%s","protocol_version":"1","runtime":{"browser":{"ready":%s},"asr_model":"base","asr_model_available":%s,"install":{"status":"%s","pinned_runtime":"%s","path_envoy":null}}}\n' "$2" "\${FAKE_BROWSER_READY:-false}" "\${FAKE_ASR_READY:-false}" "\${FAKE_INSTALL_STATUS:-pinned}" "$1" ;;
+  doctor) if [ "\${FAKE_BAD_REPORT:-0}" = "1" ]; then echo "invalid JSON"; exit 0; fi
+    printf '{"cli_version":"%s","protocol_version":"1","runtime":{"browser":{"ready":%s},"asr_model":"base","asr_model_available":%s,"install":{"status":"%s","pinned_runtime":"%s","path_envoy":null}}}\n' "$2" "\${FAKE_BROWSER_READY:-false}" "\${FAKE_ASR_READY:-false}" "\${FAKE_INSTALL_STATUS:-pinned}" "$1" ;;
   browser) echo "browser setup (fake)" ;;
   *) echo "fake envoy \$*" ;;
 esac
@@ -119,7 +120,7 @@ pybin="$WORK/pybin-incomplete"
 mkdir -p "$pybin"
 ln -sf "$(command -v python3)" "$pybin/python3"
 set +e
-output="$(HOME="$home" ENVOY_VERSION=0.1.23 ENVOY_DRY_RUN=0 ENVOY_SETUP_BROWSER=1 ENVOY_SETUP_MEDIA=1 \
+output="$(HOME="$home" ENVOY_VERSION=0.1.23 ENVOY_DRY_RUN=0 ENVOY_PROFILE=full \
     ENVOY_RUNTIME_BIN="$WORK/fake-incomplete/envoy" FAKE_BROWSER_READY=false FAKE_ASR_READY=false \
     PATH="$pybin:/usr/bin:/bin" sh "$INSTALL" mcp 2>&1)"
 status=$?
@@ -137,7 +138,7 @@ case_start
 home="$(new_home complete)"
 fake_envoy "$WORK/fake-complete/envoy" 0.1.23
 set +e
-output="$(HOME="$home" ENVOY_VERSION=0.1.23 ENVOY_DRY_RUN=0 ENVOY_SETUP_BROWSER=1 ENVOY_SETUP_MEDIA=1 \
+output="$(HOME="$home" ENVOY_VERSION=0.1.23 ENVOY_DRY_RUN=0 ENVOY_PROFILE=full \
     ENVOY_RUNTIME_BIN="$WORK/fake-complete/envoy" FAKE_BROWSER_READY=true FAKE_ASR_READY=true \
     PATH="$pybin:/usr/bin:/bin" sh "$INSTALL" mcp 2>&1)"
 status=$?
@@ -146,6 +147,18 @@ if [ "$status" -eq 0 ] && printf '%s' "$output" | grep -q 'browser ready, asr re
   ok "a fully provisioned install exits zero"
 else
   bad "complete full install (status=$status, out=$output)"
+fi
+
+# No profile flag or setup overrides: the default must provision and verify both.
+case_start
+if output="$(HOME="$home" ENVOY_VERSION=0.1.23 ENVOY_RUNTIME_BIN="$WORK/fake-complete/envoy" FAKE_BAD_REPORT=1 \
+    PATH="$pybin:/usr/bin:/bin" sh "$INSTALL" mcp 2>&1)"; then
+  bad "default installation accepted an unreadable health report"
+elif printf '%s' "$output" | grep -q 'browser setup (fake)' \
+  && printf '%s' "$output" | grep -q 'fake envoy asr install --model base'; then
+  ok "default install provisions browser and ASR and requires a readable health report"
+else
+  bad "default install: $output"
 fi
 
 # --- case: installing a runtime pins it and prints the browser step --------

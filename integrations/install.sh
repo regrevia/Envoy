@@ -337,8 +337,7 @@ report_health() {
   fi
   report="$("$(envoy_binary)" doctor --json 2>/dev/null)" || report=""
   if [ -z "$report" ]; then
-    printf 'envoy install: envoy doctor did not answer; run it yourself if the first read fails\n' >&2
-    return 0
+    die "install incomplete: run envoy doctor --json to check runtime health"
   fi
   summarizer="python3"
   if [ -x "$RUNTIME_HOME/bin/python" ]; then
@@ -350,8 +349,8 @@ report_health() {
 import json, os, sys
 try:
     data = json.load(sys.stdin)
-except Exception:
-    raise SystemExit(0)
+except ValueError:
+    raise SystemExit(1)
 version = data.get("cli_version") or data.get("version") or "unknown"
 protocol = data.get("protocol_version") or "unknown"
 runtime = data.get("runtime") or {}
@@ -383,7 +382,7 @@ if missing:
     exit 1
   fi
   if [ "$summary_status" -ne 0 ]; then
-    printf 'envoy install: could not summarize envoy doctor output\n' >&2
+    die "install incomplete: could not read runtime health; run envoy doctor --json"
   fi
 }
 
