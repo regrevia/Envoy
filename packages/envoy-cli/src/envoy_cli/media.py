@@ -2115,11 +2115,11 @@ def probe_media_duration(
     return duration
 
 
-def probe_video_stream(
+def probe_media_streams(
     media_path: str | Path,
     *,
     max_work_seconds: int = 15,
-) -> bool:
+) -> set[str]:
     ffprobe = shutil.which(os.getenv("FFPROBE_BIN", "ffprobe"))
     if not ffprobe:
         raise MediaCapabilityMissing("FFprobe is required to inspect local video input")
@@ -2129,8 +2129,7 @@ def probe_video_stream(
             [
                 ffprobe,
                 "-v", "error",
-                "-select_streams", "v",
-                "-show_entries", "stream=codec_type",
+                "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
                 "-of", "json",
                 str(source),
             ],
@@ -2145,10 +2144,13 @@ def probe_video_stream(
             f"Could not inspect local video streams ({type(exc).__name__})"
         ) from exc
     streams = payload.get("streams") if isinstance(payload, dict) else None
-    return any(
-        isinstance(stream, dict) and stream.get("codec_type") == "video"
+    return {
+        stream["codec_type"]
         for stream in streams or []
-    )
+        if isinstance(stream, dict)
+        and stream.get("codec_type") in {"audio", "video"}
+        and not (stream.get("disposition") or {}).get("attached_pic")
+    }
 
 
 _probe_duration = probe_media_duration
@@ -2859,7 +2861,7 @@ def transcribe_audio_file(
                 cached=True,
                 checkpoint=str(checkpoint_path),
             )
-        if same_work and stored_segments and start <= stored_end <= end:
+        if same_work and start <= stored_end <= end:
             carried = _merge_asr_segments(stored_segments)
             prior_language = str(stored.get("language") or "")
             resume_start = stored_end

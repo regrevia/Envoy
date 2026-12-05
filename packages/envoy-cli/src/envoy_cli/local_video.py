@@ -22,7 +22,7 @@ from .media import (
     asr_model_cache_dir,
     media_runtime_status,
     probe_media_duration,
-    probe_video_stream,
+    probe_media_streams,
     transcribe_audio_file,
 )
 from .operations import run_idempotent
@@ -92,14 +92,15 @@ def _process_local_video(
             action_required=True,
         )
     try:
-        if not probe_video_stream(
+        streams = probe_media_streams(
             path,
             max_work_seconds=reader._remaining_work_seconds(request),
-        ):
+        )
+        if not streams:
             return reader._blocked(
                 request,
                 ErrorCode.UNSUPPORTED_SOURCE,
-                "The selected local file does not contain a video stream",
+                "The selected local file does not contain an audio or video stream",
             )
         duration = probe_media_duration(
             path,
@@ -118,7 +119,11 @@ def _process_local_video(
 
     response = None
     unresolved = []
+    code = ErrorCode.MISSING_CAPABILITY
+    resume_details = {}
     if runtime.get("asr_installed") and runtime.get("asr_model_available"):
+        code = ErrorCode.EMPTY_CONTENT
+        end = min(request.scope.end_seconds or duration, duration)
         try:
             transcript = transcribe_audio_file(
                 path,
@@ -126,9 +131,10 @@ def _process_local_video(
                 download_root=asr_model_cache_dir(),
                 max_work_seconds=reader._remaining_work_seconds(request),
                 start_seconds=request.scope.start_seconds or 0,
-                end_seconds=request.scope.end_seconds or duration,
+                end_seconds=end,
             )
             cues = transcript.get("segments") or []
+            cursor = transcript.get("processed_until", transcript.get("next_seconds"))
             if cues:
                 response = reader._video_subtitle_response(
                     request,
@@ -141,7 +147,9 @@ def _process_local_video(
                         "language": transcript.get("language"),
                         "model": transcript.get("model"),
                         "transcription_status": transcript.get("status"),
-                        "processed_until_seconds": transcript.get("next_seconds"),
+                        "processed_until_seconds": cursor,
+                        "backend": transcript.get("backend"),
+                        "resume_available": transcript.get("resume_available"),
                         "asr_duration_ms": transcript.get("elapsed_ms"),
                         "downloaded_bytes": 0,
                         "automatic": False,
@@ -150,11 +158,23 @@ def _process_local_video(
                         "cues": cues,
                     },
                 )
+            elif transcript.get("status") == "partial":
+                code = ErrorCode.BUDGET_EXCEEDED
+                unresolved.append("ASR work budget ended before speech was found; retry to resume from the checkpoint")
+                if cursor is not None and cursor < end:
+                    resume_details = {"processed_until_seconds": cursor,
+                                      "next_scope": {"start_seconds": cursor, "end_seconds": end}}
             else:
                 unresolved.append("ASR completed without speech segments")
         except MediaNoSpeech as exc:
             unresolved.append(str(exc))
         except (MediaBudgetExceeded, MediaCapabilityMissing, MediaProcessingError) as exc:
+            if isinstance(exc, MediaBudgetExceeded):
+                code = ErrorCode.BUDGET_EXCEEDED
+            elif isinstance(exc, MediaCapabilityMissing):
+                code = ErrorCode.MISSING_CAPABILITY
+            else:
+                code = ErrorCode.SOURCE_UNAVAILABLE
             unresolved.append(f"Local ASR did not complete ({type(exc).__name__})")
     elif not runtime.get("asr_installed"):
         unresolved.append(
@@ -170,19 +190,13 @@ def _process_local_video(
         )
 
     if response is None:
-        if not request.scope.include_visual:
-            code = (
-                ErrorCode.BUDGET_EXCEEDED
-                if any("budget" in item.lower() for item in unresolved)
-                else ErrorCode.MISSING_CAPABILITY
-                if any("unavailable" in item.lower() for item in unresolved)
-                else ErrorCode.EMPTY_CONTENT
-            )
+        if not request.scope.include_visual or "video" not in streams:
             return reader._blocked(
                 request,
                 code,
                 "; ".join(unresolved) or "No speech was extracted from the local video",
                 action_required=code == ErrorCode.MISSING_CAPABILITY,
+                details=resume_details,
             )
         response = reader._video_frame_base_response(
             request,
@@ -194,6 +208,7 @@ def _process_local_video(
 
     details = dict((response.coverage.modalities.get("video") or CoverageItem()).details)
     details.update({
+        **resume_details,
         "input_kind": "local_file",
         "filename": path.name,
         "sha256": digest,
@@ -209,7 +224,6 @@ def _process_local_video(
         # The transcript lives in the material; the source file stays where the
         # user put it, so there is no expiry to report for the media itself.
         "raw_media_expires_at": None,
-        "processed_until_seconds": details.get("processed_until_seconds") or duration,
         "asr_duration_ms": details.get("asr_duration_ms")
         or (response.usage.local or {}).get("asr_duration_ms"),
         "transcript_language": details.get("subtitle_language")
@@ -221,7 +235,7 @@ def _process_local_video(
     response = response.model_copy(update={
         "coverage": response.coverage.model_copy(update={"modalities": modalities}),
     })
-    if request.scope.include_visual:
+    if request.scope.include_visual and "video" in streams:
         response = reader._attach_video_frames(
             request,
             source_url,

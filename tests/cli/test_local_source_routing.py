@@ -114,3 +114,19 @@ def test_the_read_request_translates_into_a_local_video_request(tmp_path, monkey
     assert translated.request_id == "req-local-ticket"
     # ``source`` belongs to the read envelope, not the local-video contract.
     assert "source" not in type(translated).model_fields
+
+
+def test_local_office_and_utf16_text_return_content_with_private_locators(tmp_path):
+    import zipfile
+
+    note = tmp_path / "访谈.md"
+    note.write_text("采访原文", encoding="utf-16")
+    doc = tmp_path / "采访.docx"
+    with zipfile.ZipFile(doc, "w") as out:
+        out.writestr("word/document.xml", '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>采访原文</w:t></w:r></w:p></w:body></w:document>')
+    for path in (note, doc):
+        response = reader.read_public_page(_request(path.as_uri()))
+        assert response.result.value == "ready"
+        assert any("采访原文" in block.content.text for block in response.blocks)
+        assert response.coverage.modalities["text"].details["downloaded_bytes"] == 0
+        assert str(tmp_path) not in response.model_dump_json()

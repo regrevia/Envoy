@@ -48,3 +48,17 @@ def test_an_unusable_span_falls_back_to_the_full_duration():
     )
     assert confidence == "low"
     assert 0.0 < ratio < 0.01
+
+
+def test_window_end_is_not_the_end_of_the_subtitle_track():
+    from envoy_core.schemas.read_v1 import ReadRequest
+
+    url = "https://example.org/video"
+    request = ReadRequest(request_id="track-window", source={"url": url},
+                          scope={"start_seconds": 0, "end_seconds": 10},
+                          retention={"derived_ttl_seconds": 0})
+    response = reader._video_subtitle_response(request, url, {
+        "duration": 600, "cues": [{"start": 0, "end": 5, "text": "opening"},
+                                  {"start": 599, "end": 600, "text": "credits"}],
+    })
+    assert all("subtitle track ends" not in gap for gap in response.coverage.unresolved)

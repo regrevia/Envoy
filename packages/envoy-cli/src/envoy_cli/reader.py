@@ -2939,7 +2939,7 @@ def _attach_browser_video_evidence(
                         end_seconds=request.scope.end_seconds or duration,
                     )
                     transcript_segments = list(asr_result.get("segments") or [])
-                    transcript_source = "asr" if transcript_segments else "no_speech"
+                    transcript_source = "asr" if transcript_segments or asr_result.get("status") == "partial" else "no_speech"
                     language = asr_result.get("language")
                     asr_model = asr_result.get("model")
                     asr_backend = asr_result.get("backend")
@@ -2952,7 +2952,7 @@ def _attach_browser_video_evidence(
                     asr_resume_available = asr_result.get("resume_available")
                     asr_elapsed_ms = asr_result.get("elapsed_ms")
                     if not transcript_segments:
-                        unresolved.append("ASR completed without speech segments")
+                        unresolved.append("ASR work budget ended before speech was found" if asr_status == "partial" else "ASR completed without speech segments")
                 except MediaNoSpeech as exc:
                     transcript_source = "no_speech"
                     unresolved.append(str(exc))
@@ -3110,7 +3110,7 @@ def _attach_browser_video_evidence(
                     f"Local ASR stopped at {_format_video_time(delivered_until)}; "
                     f"{unprocessed_seconds:.0f}s of the {coverage_end:.0f}s window "
                     "remains untranscribed, continue with "
-                    f"scope.start_seconds={delivered_until:.1f}"
+                    f"scope.start_seconds={delivered_until} and scope.end_seconds={coverage_end}"
                 )
 
             persisted_transcript = None
@@ -3550,7 +3550,8 @@ def recover_operation_response(
             continue
         if _load_matching_material(material_id, source_revision, request.session_id) is None:
             continue
-        return operation_response
+        if _read_operation_result_is_cacheable(operation_response):
+            return operation_response
     return None
 
 
@@ -3638,6 +3639,9 @@ def _read_operation_result_is_cacheable(payload: dict) -> bool:
             for error in response.errors
         )
     if response.result == ReadResult.PARTIAL:
+        video = response.coverage.modalities.get("video")
+        if video and video.details.get("transcription_status") == "partial":
+            return False
         # A partial read that stopped on authentication would replay the same
         # truncated result after the user signs in; keep it retryable instead.
         return not any(error.code in retryable_codes for error in response.errors)
@@ -6873,17 +6877,20 @@ def _fetch_pdf_source(
 
     current_url = source_url
     headers = {"User-Agent": "Envoy/0.1 (+https://github.com/regrevia/Envoy)"}
+    headers["Accept-Encoding"] = "identity"
     remaining_bytes = int(max_bytes)
     temp_path: Path | None = None
     handle = None
     size = 0
     digest = hashlib.sha256()
     resumed_bytes = 0
+    validator = None
+    expected_size = None
 
     def discard_partial() -> None:
         """Drop bytes from an earlier attempt instead of appending to garbage."""
 
-        nonlocal temp_path, handle, size, digest
+        nonlocal temp_path, handle, size, digest, resumed_bytes, validator, expected_size
         if handle is not None and not handle.closed:
             handle.close()
         handle = None
@@ -6893,6 +6900,9 @@ def _fetch_pdf_source(
             except OSError:
                 pass
         temp_path = None
+        resumed_bytes = 0
+        validator = None
+        expected_size = None
         size = 0
         digest = hashlib.sha256()
 
@@ -6922,6 +6932,7 @@ def _fetch_pdf_source(
                             raise PublicPageError("The PDF URL or redirect is not a public HTTP(S) address")
                         redirected = False
                         attempt = 0
+                        identity_encoding = True
                         while attempt < MAX_FETCH_ATTEMPTS:
                             check_deadline()
                             # A read timeout used to throw away a 20 MB partial download
@@ -6932,6 +6943,8 @@ def _fetch_pdf_source(
                             request_headers = dict(headers)
                             if resumable:
                                 request_headers["Range"] = f"bytes={size}-"
+                                if validator:
+                                    request_headers["If-Range"] = validator
                             try:
                                 with client.stream("GET", current_url, headers=request_headers) as response:
                                     if response.status_code in {301, 302, 303, 307, 308}:
@@ -6968,15 +6981,30 @@ def _fetch_pdf_source(
                                     response.raise_for_status()
                                     content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
                                     resuming = resumable and response.status_code == 206
-                                    if resuming:
-                                        content_range = response.headers.get("content-range", "")
-                                        if not content_range.replace(" ", "").startswith(f"bytes{size}-"):
+                                    content_length = response.headers.get("content-length")
+                                    etag = response.headers.get("etag", "")
+                                    revision = etag if etag and not etag.startswith("W/") else response.headers.get("last-modified")
+                                    identity_encoding = response.headers.get("content-encoding", "identity").lower() == "identity"
+                                    range_end = None
+                                    if response.status_code == 206:
+                                        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("content-range", ""), re.I)
+                                        if match:
+                                            first, range_end, total = map(int, match.groups())
+                                        if (not match or first != size or not first <= range_end < total
+                                                or (expected_size is not None and expected_size != total)
+                                                or (validator and revision and validator != revision)
+                                                or not identity_encoding):
                                             discard_partial()
                                             attempt += 1
                                             continue
+                                        if total > max_bytes:
+                                            raise PublicPageError("The PDF exceeds Envoy's size limit")
+                                        expected_size = total
                                     else:
                                         discard_partial()
-                                    content_length = response.headers.get("content-length")
+                                        if content_length and content_length.isdigit() and identity_encoding:
+                                            expected_size = int(content_length)
+                                    validator = revision or validator
                                     if content_length:
                                         try:
                                             if size + int(content_length) > max_bytes:
@@ -6984,7 +7012,7 @@ def _fetch_pdf_source(
                                         except ValueError:
                                             pass
                                     if resuming:
-                                        resumed_bytes += size
+                                        resumed_bytes = size
                                         handle = open(temp_path, "ab")
                                     else:
                                         handle = tempfile.NamedTemporaryFile(
@@ -6997,11 +7025,21 @@ def _fetch_pdf_source(
                                     for chunk in response.iter_bytes():
                                         check_deadline()
                                         size += len(chunk)
-                                        if size > max_bytes:
+                                        remaining_bytes -= len(chunk)
+                                        if size > max_bytes or remaining_bytes < 0:
                                             raise PublicPageError("The PDF exceeds Envoy's size limit")
                                         digest.update(chunk)
                                         handle.write(chunk)
                                     finish_partial()
+                                    if range_end is not None and size != range_end + 1:
+                                        discard_partial()
+                                        attempt += 1
+                                        continue
+                                    if expected_size is not None and size < expected_size:
+                                        # A valid server-limited range is progress, not a retry.
+                                        if range_end is None:
+                                            attempt += 1
+                                        continue
                                     with temp_path.open("rb") as check:
                                         head = check.read(5)
                                     if not head.startswith(b"%PDF-"):
@@ -7021,6 +7059,8 @@ def _fetch_pdf_source(
                             except httpx.TransportError as exc:
                                 attempt += 1
                                 finish_partial()
+                                if not identity_encoding:
+                                    discard_partial()
                                 if _is_connect_failure(exc) or attempt >= MAX_FETCH_ATTEMPTS:
                                     discard_partial()
                                     raise
@@ -7033,6 +7073,7 @@ def _fetch_pdf_source(
                                 time.sleep(0.25 * attempt)
                         if redirected:
                             continue
+                        raise PublicPageError("The PDF download did not return a complete byte range", ErrorCode.NETWORK_ERROR)
                     raise PublicPageError("The PDF source exceeded the redirect limit")
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 if _proxy_index + 1 >= len(_proxies):
@@ -9524,6 +9565,7 @@ def _video_transcript_lines(request: ReadRequest, extracted: dict) -> dict:
     parts = []
     spans = []
     cursor = 0
+    track_end = 0.0
     for cue in extracted.get("cues") or []:
         if not isinstance(cue, dict):
             continue
@@ -9535,6 +9577,7 @@ def _video_transcript_lines(request: ReadRequest, extracted: dict) -> dict:
             continue
         if not text or start_seconds < 0 or end_seconds <= start_seconds:
             continue
+        track_end = max(track_end, end_seconds)
         if (
             requested_start is not None
             and requested_end is not None
@@ -9568,6 +9611,7 @@ def _video_transcript_lines(request: ReadRequest, extracted: dict) -> dict:
         "is_asr": is_asr,
         "transcript_source": transcript_source,
         "transcript_origin": transcript_origin,
+        "track_end": track_end,
         "transcript_processing_partial": transcript_processing_partial,
         "title": title,
         "language": language,
@@ -9675,7 +9719,7 @@ def _video_subtitle_response(
         source_revision,
         request.session_id,
     )
-    if existing_material is not None:
+    if existing_material is not None and not is_asr:
         return _cached_material_read_response(
             request,
             material_id,
@@ -9706,7 +9750,7 @@ def _video_subtitle_response(
             order=1,
         )
     retention_disabled = request.retention.derived_ttl_seconds <= 0
-    can_continue = response_partial and not source_truncated and not retention_disabled
+    can_continue = returned_end < len(full_text) and not source_truncated and not retention_disabled
     source_unresolved = [
         _TRANSCRIPT_ONLY_VISUAL_GAP
     ]
@@ -9728,12 +9772,12 @@ def _video_subtitle_response(
             )
             if isinstance(duration_value, (int, float)) and float(duration_value) > 0:
                 covered += f" of {_format_video_time(float(duration_value))}"
-            covered += (
-                f" before budget.max_work_seconds={request.budget.max_work_seconds} "
-                "ran out; later audio is untranscribed. Re-read with "
-                f"scope.start_seconds={int(float(processed_until))} to continue from "
-                "there, or raise budget.max_work_seconds"
-            )
+            covered += f" before budget.max_work_seconds={request.budget.max_work_seconds} ran out; later audio is untranscribed."
+            resume_end = requested_end or duration_value
+            if resume_end is not None and float(resume_end) > float(processed_until):
+                covered += f" Re-read with scope.start_seconds={processed_until} and scope.end_seconds={resume_end}."
+            else:
+                covered += " Retry the same range with a larger work budget."
             transcript_limit_notes.append(covered)
         else:
             transcript_limit_notes.append(
@@ -9742,19 +9786,15 @@ def _video_subtitle_response(
             )
     if not is_asr and not transcript_processing_partial:
         duration_value = extracted.get("duration")
-        track_end = max(
-            (float(item["end_seconds"]) for item in spans),
-            default=None,
-        )
+        track_end = lines["track_end"]
         if (
-            track_end is not None
+            track_end > 0
             and isinstance(duration_value, (int, float))
             and float(duration_value) > track_end + 5.0
         ):
             transcript_limit_notes.append(
                 f"The site's subtitle track ends at {_format_video_time(track_end)} of "
-                f"{_format_video_time(float(duration_value))}; audio after that has no "
-                "published captions, and auto-generated captions were not used"
+                f"{_format_video_time(float(duration_value))}; this track has no later cues"
             )
     if is_asr:
         speech_confidence, speech_seconds, speech_ratio = _transcript_confidence(
@@ -9824,7 +9864,7 @@ def _video_subtitle_response(
     unresolved_text.extend(transcript_limit_notes)
     if continuation_storage_failed:
         unresolved_text.append("Subtitle continuation cache could not be written")
-    if retention_disabled and response_partial:
+    if retention_disabled and returned_end < len(full_text):
         unresolved_text.append("Subtitle continuation is unavailable because local retention is disabled")
     blocks = [title_block]
     if text_block:
@@ -9903,6 +9943,7 @@ def _video_subtitle_response(
                         "visual_inspection": "not_performed",
                         "asr_model": extracted.get("model") if is_asr else None,
                         "transcription_status": extracted.get("transcription_status") if is_asr else None,
+                        **({"resume_available": extracted["resume_available"]} if is_asr and extracted.get("resume_available") is not None else {}),
                         "processed_until_seconds": extracted.get("processed_until_seconds") if is_asr else None,
                         "speech_seconds": round(speech_seconds, 3),
                         "speech_coverage": round(speech_ratio, 4),
@@ -9998,6 +10039,8 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
         )
     cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
     if not cues:
+        if asr_result.get("status") == "partial":
+            raise MediaBudgetExceeded("ASR reached its work budget before finding speech; retry to resume from its checkpoint")
         raise MediaNoSpeech("Local ASR found no speech segments")
     return _video_subtitle_response(
         request,
@@ -10892,7 +10935,7 @@ def _public_api_fallback_response(
                 order=1,
             )
         )
-    return ReadResponse(
+    response = ReadResponse(
         request_id=request.request_id,
         session_id=request.session_id,
         material_id=material_id,
@@ -10923,6 +10966,22 @@ def _public_api_fallback_response(
             }
         ),
     )
+
+    if backend == "bilibili":
+        return _video_metadata_only(response)
+    return response
+
+
+def _video_metadata_only(response: ReadResponse) -> ReadResponse:
+    gap = "Only video page text was returned; the audio and frames were not inspected"
+    coverage = response.coverage.model_copy(deep=True)
+    if gap not in coverage.unresolved:
+        coverage.unresolved.append(gap)
+    coverage.modalities["video"] = CoverageItem(
+        discovered=1, processed=0, returned=0, extraction="partial", unresolved=[gap],
+        details={"metadata_only": True},
+    )
+    return response.model_copy(update={"result": ReadResult.PARTIAL, "coverage": coverage})
 
 
 def _read_video_page_text(request: ReadRequest, source_url: str) -> ReadResponse | None:
@@ -10967,7 +11026,7 @@ def _read_video_page_text(request: ReadRequest, source_url: str) -> ReadResponse
             ),
         ],
     })
-    return fallback
+    return _video_metadata_only(fallback)
 
 
 # Kept media is a short lease: long enough for the caller to inspect the file
@@ -10990,8 +11049,7 @@ def _local_file_source_path(source_url: str | None) -> Path | None:
     """Return the local file this source URL names, or ``None`` for a remote read.
 
     ``envoy_read`` accepts ``source.url`` as an HTTP(S) URL or a local path, and
-    the local-video reader is the only implementation that can serve a file on
-    this machine. Deciding here, before any URL validation, keeps a path from
+    local files are classified before public URL validation. This keeps a path from
     being resolved as a host name and reported as a proxy/DNS problem.
     """
 
@@ -11092,8 +11150,14 @@ def read_public_page(request: ReadRequest) -> ReadResponse:
 def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:
     local_path = _local_file_source_path(request.source.url)
     if local_path is not None:
+        from .local_source import classify_local_source, read_local_document
         from .local_video import read_local_video_from_read_request
 
+        decision = classify_local_source(local_path, explicit_kind=request.source.kind.value)
+        if decision.kind in {"pdf", "office", "text"}:
+            return read_local_document(request, local_path, decision.kind)
+        if decision.kind == "unsupported":
+            return _blocked(request, ErrorCode.UNSUPPORTED_SOURCE, decision.message)
         return read_local_video_from_read_request(request, local_path)
     token = _SHORT_PUBLIC_FALLBACK.set(None)
     video_token = _DEFERRED_VIDEO_FALLBACK.set(None)
@@ -11137,9 +11201,10 @@ def _read_public_page_with_retries(request: ReadRequest) -> ReadResponse:
         })
     deferred_video = _DEFERRED_VIDEO_FALLBACK.get()
     if deferred_video is not None and response.result == ReadResult.BLOCKED:
-        return _public_api_fallback_response(
+        rescued = _public_api_fallback_response(
             request, str(request.source.url), deferred_video
         )
+        return rescued.model_copy(update={"errors": response.errors, "needs": response.needs})
     short_fallback = _SHORT_PUBLIC_FALLBACK.get()
     if (
         short_fallback is not None

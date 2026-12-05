@@ -175,3 +175,47 @@ def test_the_byte_cap_counts_the_resumed_bytes_once(monkeypatch):
 
     with pytest.raises(reader.PublicPageError):
         reader._fetch_pdf_source("https://example.com/paper.pdf", CUT + 10, {})
+
+
+def test_short_206_continues_to_actual_eof(monkeypatch):
+    asked = []
+
+    def handler(request):
+        asked.append(request.headers.get("range"))
+        if len(asked) == 1:
+            return _truncated_response()
+        start = int(request.headers["range"][6:-1])
+        if start < CUT + 30:
+            return httpx.Response(206, headers={
+                "content-range": f"bytes {start}-{start + 9}/{len(BODY)}",
+            }, content=BODY[start:start + 10])
+        return _partial_response(start)
+
+    _serve(monkeypatch, handler)
+    source = reader._fetch_pdf_source("https://example.org/long.pdf", len(BODY), {})
+    assert asked == [None, *(f"bytes={CUT + delta}-" for delta in (0, 10, 20, 30))]
+    assert Path(source["path"]).read_bytes() == BODY
+
+
+def test_changed_etag_restarts_instead_of_splicing_two_editions(monkeypatch):
+    revised = BODY.replace(b"abc", b"new")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            response = _truncated_response()
+            response.headers["ETag"] = '"first"'
+            return response
+        if len(calls) == 2:
+            assert request.headers["If-Range"] == '"first"'
+            response = _partial_response(CUT)
+            response.headers["ETag"] = '"second"'
+            return response
+        assert "range" not in request.headers
+        return httpx.Response(200, content=revised)
+
+    _serve(monkeypatch, handler)
+    source = reader._fetch_pdf_source("https://example.org/revised.pdf", len(BODY) * 2, {})
+    assert source["sha256"] == hashlib.sha256(revised).hexdigest()
+    assert source["resumed_bytes"] == 0

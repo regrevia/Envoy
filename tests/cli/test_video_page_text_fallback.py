@@ -63,7 +63,8 @@ def test_page_text_is_returned_when_the_media_route_has_nothing(monkeypatch):
     result = reader._read_video_page_text(request, request.source.url)
 
     assert result is not None
-    assert result.result == ReadResult.READY
+    assert result.result == ReadResult.PARTIAL
+    assert result.coverage.modalities["video"].details["metadata_only"]
     assert [error.code.value for error in result.errors] == ["missing_capability"]
     assert "page itself" in result.errors[0].message
     assert captured and captured[0].request_id == request.request_id

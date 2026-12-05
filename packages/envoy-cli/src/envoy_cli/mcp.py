@@ -50,7 +50,7 @@ from .local_source import (
     classify_local_source,
     local_read_request,
     local_request_shape,
-    read_local_pdf,
+    read_local_document,
 )
 from .local_video import read_local_video
 from .media import media_runtime_status
@@ -210,7 +210,7 @@ READ_SCHEMA = {
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "HTTP(S) URL or local file path (file:///abs/path.mp4).",
+                    "description": "HTTP(S) URL, absolute path or file URI for a PDF, Office file, ebook, text, audio or video.",
                 },
                 "kind": {
                     "type": "string",
@@ -436,7 +436,7 @@ TOOLS = [
     {
         "name": "envoy_read_local_video",
         "description": (
-            "Read a user-selected local video file with bounded local Whisper ASR "
+            "Read a user-selected local video or audio file with bounded local Whisper ASR "
             "and optional timestamped frames. A supplied idempotency_key replays "
             "one ASR run on retry; omit it and Envoy derives a stable one from the "
             "file and the shape of the read. Never transmits the source file; its "
@@ -3131,10 +3131,10 @@ def handle_message(
                     if isinstance(requested_source, dict):
                         explicit_kind = str(requested_source.get("kind") or "").strip() or None
                     decision = classify_local_source(local_path, explicit_kind=explicit_kind)
-                    if decision.kind == "pdf":
-                        response = read_local_pdf(
+                    if decision.kind in {"pdf", "office", "text"}:
+                        response = read_local_document(
                             local_read_request(arguments, str(decision.path), kind="document"),
-                            decision.path,
+                            decision.path, decision.kind,
                         )
                     elif decision.kind == "video":
                         response = read_local_video(

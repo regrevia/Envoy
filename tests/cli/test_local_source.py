@@ -44,7 +44,7 @@ def test_video_magic_is_kept_on_the_video_path(tmp_path):
     assert decision.detected_by == "magic"
 
 
-def test_explicit_document_kind_rejects_a_non_pdf(tmp_path):
+def test_explicit_document_kind_routes_plain_text(tmp_path):
     from envoy_cli import local_source
 
     path = tmp_path / "notes.txt"
@@ -52,9 +52,8 @@ def test_explicit_document_kind_rejects_a_non_pdf(tmp_path):
 
     decision = local_source.classify_local_source(path, explicit_kind="document")
 
-    assert decision.kind == "unsupported"
+    assert decision.kind == "text"
     assert decision.detected_by == "explicit_kind"
-    assert "not a PDF" in decision.message
 
 
 def test_local_image_states_the_ocr_boundary(tmp_path):
@@ -153,7 +152,7 @@ def test_a_local_read_key_covers_the_shape_of_the_read_not_the_goal(tmp_path):
 def test_unsupported_local_type_returns_a_clear_boundary(tmp_path):
     from envoy_cli import mcp
 
-    path = tmp_path / "data.xlsx"
+    path = tmp_path / "data.xyz"
     path.write_bytes(b"PK\x03\x04" + b"\x00" * 16)
     buffer = io.StringIO()
     original = sys.stdout

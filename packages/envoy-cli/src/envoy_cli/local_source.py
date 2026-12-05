@@ -34,10 +34,6 @@ from . import reader
 
 PDF_SIGNATURE = b"%PDF-"
 PDF_SUFFIXES = (".pdf",)
-TEXT_SUFFIXES = (
-    ".txt", ".md", ".markdown", ".csv", ".json", ".xml", ".yaml", ".yml",
-    ".log", ".rst", ".html", ".htm",
-)
 IMAGE_SUFFIXES = (
     ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif",
 )
@@ -51,7 +47,7 @@ AUDIO_SUFFIXES = (
 # First bytes of the container formats the local-video pipeline can probe.
 _VIDEO_SIGNATURES = (
     b"ftyp",      # MP4 / M4V / MOV: size-prefixed, so match the box type below
-    b"RIFF",      # AVI (and WAV, which the video probe rejects)
+    b"RIFF",      # AVI and WAV
     b"\x1a\x45\xdf\xa3",  # Matroska / WebM
     b"\x00\x00\x01\xba",  # MPEG program stream
     b"\x00\x00\x01\xb3",  # MPEG video
@@ -67,7 +63,7 @@ class LocalSource:
     """One local file, classified for the reader that can actually handle it."""
 
     path: Path
-    kind: str  # "pdf" | "video" | "unsupported"
+    kind: str  # pdf, office, text, video, or unsupported
     detected_by: str  # "explicit_kind" | "magic" | "suffix"
     explicit_kind: str | None = None
     message: str = ""
@@ -91,7 +87,7 @@ def _unsupported_message(path: Path) -> str:
     suffix = path.suffix.lower() or "no extension"
     return (
         f"Envoy cannot read this local file type ({suffix}) directly. "
-        "Local reading supports PDF documents and video/audio that FFmpeg can "
+        "Local reading supports PDFs, Office documents, ebooks, text and media that FFmpeg can "
         "probe; other formats need a public URL or a host-side converter. "
         "Nothing was uploaded."
     )
@@ -109,23 +105,7 @@ def classify_local_source(
     kind = (explicit_kind or SourceKind.AUTO.value).strip().lower()
     head = _head_bytes(source)
 
-    if kind == SourceKind.DOCUMENT.value:
-        if head.startswith(PDF_SIGNATURE) or suffix in PDF_SUFFIXES:
-            return LocalSource(source, "pdf", "explicit_kind", explicit_kind)
-        return LocalSource(
-            source,
-            "unsupported",
-            "explicit_kind",
-            explicit_kind,
-            f"Envoy can only read PDF documents locally, and this file is not a PDF ({suffix or 'no extension'}). "
-            "Nothing was uploaded.",
-        )
-    if kind == SourceKind.VIDEO.value:
-        return LocalSource(source, "video", "explicit_kind", explicit_kind)
-    if kind == SourceKind.AUDIO.value:
-        # Local audio has no reader of its own; the video pipeline is the one
-        # that runs FFprobe/Whisper, and it rejects a file with no video stream
-        # with a clear message rather than pretending to transcribe it.
+    if kind in {SourceKind.VIDEO.value, SourceKind.AUDIO.value}:
         return LocalSource(source, "video", "explicit_kind", explicit_kind)
     if kind == SourceKind.IMAGE.value:
         return LocalSource(
@@ -139,14 +119,21 @@ def classify_local_source(
 
     # AUTO / ARTICLE / COLLECTION: inspect what the file really is.
     if head.startswith(PDF_SIGNATURE):
-        return LocalSource(source, "pdf", "magic", explicit_kind)
-    if _looks_like_video(head):
+        return LocalSource(source, "pdf", "explicit_kind" if kind == SourceKind.DOCUMENT.value else "magic", explicit_kind)
+    if kind != SourceKind.DOCUMENT.value and _looks_like_video(head):
         return LocalSource(source, "video", "magic", explicit_kind)
     if suffix in PDF_SUFFIXES:
         # The head could not be read (empty/unreadable), or the file is a PDF
         # whose signature sits behind junk. Let the PDF reader give the real
         # parse error instead of calling it a video.
         return LocalSource(source, "pdf", "suffix", explicit_kind)
+    detected_by = "explicit_kind" if kind == SourceKind.DOCUMENT.value else "suffix"
+    if suffix in reader.OFFICE_SUFFIXES:
+        return LocalSource(source, "office", detected_by, explicit_kind)
+    if suffix in reader.TEXT_SUFFIXES or suffix in reader.RTF_SUFFIXES:
+        return LocalSource(source, "text", detected_by, explicit_kind)
+    if kind == SourceKind.DOCUMENT.value:
+        return LocalSource(source, "unsupported", detected_by, explicit_kind, _unsupported_message(source))
     if suffix in VIDEO_SUFFIXES or suffix in AUDIO_SUFFIXES:
         return LocalSource(source, "video", "suffix", explicit_kind)
     if suffix in IMAGE_SUFFIXES:
@@ -271,14 +258,19 @@ def local_read_request(arguments: dict, path: str, *, kind: str) -> ReadRequest:
 def read_local_pdf(request: ReadRequest, path: str | Path) -> ReadResponse:
     """Read a local PDF through the same PDF pipeline public PDFs use."""
 
+    return read_local_document(request, path, "pdf")
+
+
+def read_local_document(request: ReadRequest, path: str | Path, kind: str) -> ReadResponse:
     configured = int(request.budget.max_download_bytes)
+    cap = local_pdf_max_bytes(configured)
     try:
-        resolved = validate_local_source_path(path, max_bytes=local_pdf_max_bytes(configured))
+        resolved = validate_local_source_path(path, max_bytes=cap)
     except (OSError, ValueError) as exc:
         return reader._blocked(
             request,
             ErrorCode.INVALID_REQUEST,
-            str(exc) if isinstance(exc, ValueError) else "Could not access the selected local PDF",
+            str(exc) if isinstance(exc, ValueError) else "Could not access the selected local document",
         )
 
     deadline = None
@@ -296,28 +288,48 @@ def read_local_pdf(request: ReadRequest, path: str | Path) -> ReadResponse:
                     return reader._blocked(
                         request,
                         ErrorCode.BUDGET_EXCEEDED,
-                        "Reading the local PDF exhausted max_work_seconds",
+                        "Reading the local document exhausted max_work_seconds",
                     )
+                if len(data) + len(chunk) > cap:
+                    return reader._blocked(request, ErrorCode.BUDGET_EXCEEDED, "Local document exceeds the input byte budget")
                 digest.update(chunk)
                 data.extend(chunk)
     except OSError:
         return reader._blocked(
             request,
             ErrorCode.INVALID_REQUEST,
-            "Could not read the selected local PDF",
+            "Could not read the selected local document",
         )
 
+    scheme = LOCAL_PDF_SCHEME if kind == "pdf" else "envoy-local-document://"
     source = {
         "url": (
-            f"{LOCAL_PDF_SCHEME}sha256/{digest.hexdigest()}/"
+            f"{scheme}sha256/{digest.hexdigest()}/"
             f"{quote(resolved.name, safe='')}"
         ),
         "data": bytes(data),
-        "mime_type": "application/pdf",
+        "mime_type": "application/pdf" if kind == "pdf" else "text/plain",
         "input_kind": "local_file",
+        "sha256": digest.hexdigest(),
     }
+    del data
     try:
-        response = reader._parse_pdf_source(request, source, deadline=deadline)
+        if kind == "pdf":
+            response = reader._parse_pdf_source(request, source, deadline=deadline)
+        elif kind == "office":
+            response = reader._parse_office_source(request, source)
+        else:
+            if resolved.suffix.lower() not in reader.RTF_SUFFIXES:
+                encoding = "utf-16" if source["data"].startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                try:
+                    text = source["data"].decode(encoding)
+                except UnicodeDecodeError:
+                    return reader._blocked(request, ErrorCode.UNSUPPORTED_SOURCE, "Local text must be UTF-8 or BOM-marked UTF-16")
+                if "\x00" in text:
+                    return reader._blocked(request, ErrorCode.UNSUPPORTED_SOURCE, "Local text contains binary data")
+                del text
+                source["encoding"] = encoding
+            response = reader._parse_text_source(request, source)
     except reader.PublicPageError as exc:
         return reader._blocked(request, exc.code, str(exc), details=exc.details)
     details = dict((response.coverage.modalities.get("text") or reader.CoverageItem()).details)

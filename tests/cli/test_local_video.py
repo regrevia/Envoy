@@ -29,7 +29,7 @@ def test_local_video_read_transcribes_file_and_uses_private_source_locator(
     digest = hashlib.sha256(video_file.read_bytes()).hexdigest()
     observed = {}
 
-    monkeypatch.setattr(local_video, "probe_video_stream", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *_args, **_kwargs: {"video", "audio"})
     monkeypatch.setattr(local_video, "probe_media_duration", lambda *_args, **_kwargs: 12.0)
     monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
         "ffmpeg": "/usr/bin/ffmpeg",
@@ -78,7 +78,7 @@ def test_local_video_idempotency_retries_without_running_asr_twice(tmp_path, mon
     video_file.write_bytes(b"same-video")
     calls = []
     monkeypatch.setenv("ENVOY_LOCAL_DATA_DIR", str(tmp_path / "materials"))
-    monkeypatch.setattr(local_video, "probe_video_stream", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *_args, **_kwargs: {"video", "audio"})
     monkeypatch.setattr(local_video, "probe_media_duration", lambda *_args, **_kwargs: 8.0)
     monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
         "ffmpeg": "/usr/bin/ffmpeg",
@@ -140,7 +140,7 @@ def test_local_video_second_goal_replays_instead_of_conflicting(tmp_path, monkey
     video_file.write_bytes(b"same-file-different-goal")
     calls = []
     monkeypatch.setenv("ENVOY_LOCAL_DATA_DIR", str(tmp_path / "materials"))
-    monkeypatch.setattr(local_video, "probe_video_stream", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *_args, **_kwargs: {"video", "audio"})
     monkeypatch.setattr(local_video, "probe_media_duration", lambda *_args, **_kwargs: 5.0)
     monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
         "ffmpeg": "/usr/bin/ffmpeg",
@@ -205,13 +205,13 @@ def test_local_video_rejects_symlinks_and_files_over_input_budget(tmp_path):
     assert request.path == str(video_file)
 
 
-def test_local_video_rejects_audio_only_file_before_asr(tmp_path, monkeypatch):
+def test_local_video_transcribes_audio_only_file_without_frames(tmp_path, monkeypatch):
     from envoy_cli import local_video
     from envoy_core.schemas.read_v1 import LocalVideoReadRequest
 
     audio_file = tmp_path / "audio.mp3"
     audio_file.write_bytes(b"audio")
-    monkeypatch.setattr(local_video, "probe_video_stream", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *_args, **_kwargs: {"audio"})
     monkeypatch.setattr(local_video, "probe_media_duration", lambda *_args, **_kwargs: 12)
     monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
         "ffmpeg": "/usr/bin/ffmpeg",
@@ -220,17 +220,21 @@ def test_local_video_rejects_audio_only_file_before_asr(tmp_path, monkeypatch):
         "asr_model_available": True,
         "asr_model": "base",
     })
-    monkeypatch.setattr(local_video, "transcribe_audio_file", lambda *_args, **_kwargs: pytest.fail(
-        "audio-only input must not be accepted by the local-video reader"
-    ))
-
+    monkeypatch.setenv("ENVOY_LOCAL_DATA_DIR", str(tmp_path / "materials"))
+    monkeypatch.setattr(local_video, "transcribe_audio_file", lambda *_args, **_kwargs: {
+        "status": "partial", "processed_until": 4.5, "resume_available": True,
+        "segments": [{"start": 1, "end": 2, "text": "Spoken evidence."}],
+    })
+    monkeypatch.setattr(local_video.reader, "_attach_video_frames", lambda *a, **kw: pytest.fail("audio has no frames"))
     response = local_video.read_local_video(LocalVideoReadRequest.model_validate({
-        "request_id": "audio-rejected",
+        "request_id": "audio-only",
         "path": str(audio_file),
+        "scope": {"include_visual": True},
     }))
-
-    assert response.result == ReadResult.BLOCKED
-    assert response.errors[0].code.value == "unsupported_source"
+    assert any("Spoken evidence." in block.content.text for block in response.blocks)
+    assert response.coverage.modalities["video"].details["processed_until_seconds"] == 4.5
+    assert response.coverage.modalities["text"].details["continuation_available"] is False
+    assert not local_video.reader._read_operation_result_is_cacheable(response.model_dump(mode="json"))
 
 
 def test_local_video_reuses_response_persisted_before_operation_commit(

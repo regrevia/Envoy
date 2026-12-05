@@ -70,7 +70,7 @@
         "observed": null,
         "extraction": "partial",
         "unresolved": [
-          "Local ASR transcribed 00:00.000-02:00.000 of 01:00:00.000 before budget.max_work_seconds=180 ran out; later audio is untranscribed. Re-read with scope.start_seconds=120 to continue from there, or raise budget.max_work_seconds"
+          "Local ASR transcribed 00:00.000-02:00.000 of 01:00:00.000 before budget.max_work_seconds=180 ran out; later audio is untranscribed. Re-read with scope.start_seconds=120 and scope.end_seconds=3600."
         ],
         "details": {
           "source": "video_asr",
@@ -78,8 +78,8 @@
           "transcript_source": "asr",
           "total_chars": 3818,
           "returned_chars": 3818,
-          "continuation_available": true,
-          "next_offset": 3818,
+          "continuation_available": false,
+          "next_offset": null,
           "goal_candidates": [
             {
               "offset": 0,
@@ -152,7 +152,7 @@
     },
     "unresolved": [
       "Video frames were not inspected; this material contains transcript evidence only",
-      "Local ASR transcribed 00:00.000-02:00.000 of 01:00:00.000 before budget.max_work_seconds=180 ran out; later audio is untranscribed. Re-read with scope.start_seconds=120 to continue from there, or raise budget.max_work_seconds"
+      "Local ASR transcribed 00:00.000-02:00.000 of 01:00:00.000 before budget.max_work_seconds=180 ran out; later audio is untranscribed. Re-read with scope.start_seconds=120 and scope.end_seconds=3600."
     ],
     "sampled_ranges": [
       {
@@ -187,9 +187,9 @@
   "_provenance": {
     "kind": "captured_shape",
     "signal": "synthetic",
-    "commit": "41f0536",
+    "commit": "3588fc0d",
     "source": "tests/fixtures/long_task/capture_receipts.py::test_capture_video_asr_partial",
-    "generated_at": "2026-11-14",
+    "generated_at": "2026-12-05",
     "replaced_call": "reader.transcribe_audio_file",
     "fake_output": "{\"status\": \"partial\", \"language\": \"en\", \"model\": \"base\", \"elapsed_ms\": 200, \"next_seconds\": 120.0, \"segments\": 60 cues covering 0-120 s}",
     "proof_scope": "proves that a reader-shaped partial-ASR receipt folds into a media-pending checkpoint that is not finished and whose resume routing is a range read; does not prove transcription quality, cue timing, duplicate avoidance, or resume after a real process interruption",

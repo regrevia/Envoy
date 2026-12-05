@@ -704,16 +704,20 @@ These are hard rules, not preferences:
   Without those declarations no frames arrive; that is the contract, not a bug,
   so re-read with them instead of opening the page elsewhere.
 
+### Local documents
+
+Pass the absolute path or file URI to `mcp__envoy__envoy_read` for PDFs, Word documents (DOCX), presentations (PPTX), spreadsheets (XLSX), EPUB, ODT, ODS, RTF, or UTF-8 and BOM-marked UTF-16 text files. For a long PDF, use `scope.page_start` and `scope.page_end` to request a page window. Use the returned page locators when citing evidence.
+
 ### Local Video Files
 
-When the user provides a local video file, call `mcp__envoy__envoy_read` with
+When the user provides a local video or audio file, call `mcp__envoy__envoy_read` with
 `source.url` set to the absolute path or a `file://` URL; the `full` toolset
 also exposes `mcp__envoy__envoy_read_local_video`, and CLI-only flows can send an `envoy.read/1` request to
 `envoy read-local-video --request-json -` with the local file in the top-level
 `path` field (not `source.url`). Supply the
 user-selected path and goal. `idempotency_key` is optional: omit it and Envoy
 derives a stable one from the file and the shape of the read, so a read that
-repeats an earlier one replays its ASR run instead of repeating it. Set
+repeats a completed read can replay its ASR result. For a partial transcription, use the confirmed cursor as `scope.start_seconds` and supply `scope.end_seconds` for the remaining window. Set
 `scope.include_visual: true` only when frame inspection is relevant and the
 host can inspect local image resources. Envoy probes the local file, runs
 bounded on-device Whisper when available, and can return timestamped frames.

@@ -353,3 +353,18 @@ def test_a_changed_source_revision_rejects_old_progress(
     assert seen["checkpoint_identity"] == media._asr_identity(
         source, "base", 0.0, 100.0, source_revision="video:new"
     )
+
+
+def test_partial_silent_prefix_resumes_at_confirmed_cursor(tmp_path, asr_home, monkeypatch, whisper_installed):
+    source = _audio(tmp_path, "lecture.m4a")
+    identity = media._asr_identity(source, "base", 0, 100)
+    asr_home.mkdir(parents=True, exist_ok=True)
+    (asr_home / f"{identity}.json").write_text(json.dumps({
+        "identity": identity, "status": "partial", "segments": [], "next_seconds": 45.5,
+    }))
+    def worker(*args, **kwargs):
+        assert kwargs["resume_from"] == 45.5
+        return {"status": "success", "processed_until": 100, "segments": []}
+
+    monkeypatch.setattr(media, "_transcribe_with_worker", worker)
+    media.transcribe_audio_file(source, end_seconds=100)

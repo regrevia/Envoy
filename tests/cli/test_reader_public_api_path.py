@@ -327,3 +327,14 @@ def test_the_short_answer_does_not_leak_into_the_next_read(monkeypatch):
 
     assert first.result != reader.ReadResult.BLOCKED
     assert second.result == reader.ReadResult.BLOCKED
+
+
+def test_bilibili_description_cannot_complete_a_video_read():
+    url = "https://www.bilibili.com/video/BV1zj411K7zL/"
+    response = reader._public_api_fallback_response(
+        _request(url), url, {"backend": "bilibili", "title": "Talk", "text": "Description only"}
+    )
+    assert response.result.value == "partial"
+    assert response.coverage.modalities["video"].processed == 0
+    assert response.coverage.modalities["video"].details["metadata_only"]
+    assert response.coverage.sampled_ranges == []
