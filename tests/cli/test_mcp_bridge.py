@@ -68,7 +68,7 @@ def test_mcp_bridge_initialize_and_list_tools(monkeypatch, capsys):
     assert "inspect every" in tools["envoy_read"]["description"]
     assert "one observation per inspected resource" in tools["envoy_observe"]["description"]
     # The key is opt-in: an ASR run is replayed under it, and Envoy derives a
-    # stable one from the file identity when the caller sends none, so requiring
+    # stable one from the file and the read shape when the caller sends none, so requiring
     # it only made a plain local read impossible to state.
     assert tools["envoy_read_local_video"]["inputSchema"]["required"] == ["path"]
     # A string match proves the words are in the material, never that they back

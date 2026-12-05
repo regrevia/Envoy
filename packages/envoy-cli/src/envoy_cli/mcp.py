@@ -237,7 +237,7 @@ LOCAL_VIDEO_SCHEMA = {
         "path": {"type": "string", "description": "Local video or audio file path."},
         "idempotency_key": {
             "type": ["string", "null"],
-            "description": "Optional: a retry with the same key replays one ASR run; Envoy derives one from the file identity when omitted.",
+            "description": "Optional: a retry with the same key replays one ASR run; Envoy derives one from the file and the read shape when omitted.",
         },
         "goal": {"type": "string"},
         "request_id": REQUEST_ID_PROPERTY,
@@ -439,8 +439,9 @@ TOOLS = [
             "Read a user-selected local video file with bounded local Whisper ASR "
             "and optional timestamped frames. A supplied idempotency_key replays "
             "one ASR run on retry; omit it and Envoy derives a stable one from the "
-            "file identity. Never transmits the source file; its absolute "
-            "path is not returned. Envoy extracts evidence and does not interpret it."
+            "file and the shape of the read. Never transmits the source file; its "
+            "absolute path is not returned. Envoy extracts evidence and does not "
+            "interpret it."
         ),
         "inputSchema": LOCAL_VIDEO_SCHEMA,
     },

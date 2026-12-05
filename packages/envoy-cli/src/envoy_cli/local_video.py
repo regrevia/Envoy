@@ -282,9 +282,9 @@ def read_local_video(request: LocalVideoReadRequest) -> ReadResponse:
         )
     source_url = _source_url(path, digest)
     internal = _as_read_request(request, source_url)
-    # The operation id handed to the ledger is derived from the file identity, so
-    # it is the same string for every read of this file. The goal therefore
-    # cannot be part of the fingerprint: it is a host-side reading instruction
+    # The ledger compares the fields it is called with, and a caller that reuses
+    # one operation id for a file reaches the same record every time. The goal
+    # therefore cannot be part of the fingerprint: it is a host-side instruction
     # that changes nothing about a local file's transcript, and hashing it in
     # made a second read of the same file under a different goal collide with
     # its own earlier record instead of replaying the ASR run.

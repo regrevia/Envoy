@@ -126,11 +126,12 @@ def test_local_video_idempotency_retries_without_running_asr_twice(tmp_path, mon
 def test_local_video_second_goal_replays_instead_of_conflicting(tmp_path, monkeypatch):
     """A second read of the same file must not collide with its own record.
 
-    The ledger id is derived from the file identity, so it is identical for
-    every read of that file. The goal is a host-side reading instruction the
-    local pipeline never consults, so it cannot be part of the fingerprint:
-    hashing it in raised OperationConflict ("operation_id was already used for
-    different input") on the second goal instead of replaying the ASR run.
+    Two reads of one file under one supplied key hit the same ledger record, and
+    the ledger compares the fields it is called with. The goal is a host-side
+    reading instruction the local pipeline never consults, so it cannot be part
+    of the fingerprint: hashing it in raised OperationConflict ("operation_id was
+    already used for different input") on the second goal instead of replaying
+    the ASR run.
     """
     from envoy_cli import local_video, reader
     from envoy_core.schemas.read_v1 import LocalVideoReadRequest
@@ -159,9 +160,8 @@ def test_local_video_second_goal_replays_instead_of_conflicting(tmp_path, monkey
     ))
     monkeypatch.setattr(reader, "_material_root", lambda: tmp_path / "materials")
 
-    # envoy_read mints this key from the file identity, so it is the same string
-    # for every read of the file; that identity is what makes the collision reach
-    # the ledger.
+    # A supplied key names one operation, so every read that reuses it reaches
+    # the ledger under the same id; that is what makes the collision reachable.
     key = "local-0123456789abcdef0123456789abcdef"
     first = local_video.read_local_video(LocalVideoReadRequest.model_validate({
         "request_id": "local-goal-first",
