@@ -199,6 +199,18 @@ def test_uv_is_bootstrapped_when_only_an_old_python3_exists(tmp_path):
     installer must fetch uv itself instead of sending the user to a doc."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    # CI's /usr/bin/python3 is new enough while macOS ships 3.9. Force the
+    # documented old-Python precondition so both hosts exercise uv bootstrap
+    # instead of letting Linux take the direct python/pip download branch.
+    old_python = bin_dir / "python3"
+    old_python.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-c" ]; then\n'
+        '  case "$2" in *sys.version_info*) exit 1 ;; esac\n'
+        "fi\n"
+        'exec /usr/bin/python3 "$@"\n'
+    )
+    old_python.chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()
     uv_copy = bin_dir / "uv-inner"
