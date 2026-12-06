@@ -2,6 +2,14 @@
 
 ## 未发布 / Unreleased
 
+### 中文
+
+- 前端依赖 overrides 升级至 `cross-spawn 7.1.1` 与 `minimatch 11.0.10`，覆盖 Windows 命令注入和共享 matcher cache 两个 Dependabot 告警；`npm audit` 为 0。
+
+### English
+
+- Updated the frontend overrides to `cross-spawn 7.1.1` and `minimatch 11.0.10`, resolving the Windows command-injection and shared-matcher-cache Dependabot alerts. `npm audit` reports zero vulnerabilities.
+
 ## 0.1.66 - 2026-12-06
 
 ### 中文
