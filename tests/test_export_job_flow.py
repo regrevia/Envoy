@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -77,6 +78,95 @@ class ExportJobFlowTests(unittest.TestCase):
             finally:
                 db.close()
                 engine.dispose()
+
+    def test_retry_restores_export_material_and_source_trace(self):
+        for task_type, worker_name, artifact_count in (
+            ("export_skill", "export_skill_job", 2),
+            ("export_markdown", "export_markdown_job", 1),
+        ):
+            with self.subTest(task_type=task_type), tempfile.TemporaryDirectory() as tmp_dir:
+                os.environ["DATABASE_URL"] = f"sqlite:///{Path(tmp_dir) / 'envoy-export-retry.db'}"
+                os.environ["ENVOY_EXPORT_DIR"] = str(Path(tmp_dir) / "exports")
+                os.environ["ENVOY_STORAGE_MODE"] = "local"
+                os.environ["ENVOY_TASK_EXECUTION_MODE"] = "celery"
+                for name in list(sys.modules):
+                    if name.startswith("app."):
+                        sys.modules.pop(name, None)
+
+                from fastapi.testclient import TestClient
+                from app.db.base import Base
+                from app.db.session import SessionLocal, engine
+                import app.models  # noqa: F401
+                from app.main import app
+                from app.models.trace_link import TraceLink
+                from app.schemas.asset import AssetCreate
+                from app.schemas.project import ProjectCreate
+                from app.schemas.task import TaskCreate
+                from app.services.crud_service import create_asset, create_project, create_task, get_task
+                from app.workers import jobs
+
+                Base.metadata.create_all(bind=engine)
+                db = SessionLocal()
+                try:
+                    project = create_project(db, ProjectCreate(name="export retry", description="", domain_type="knowledge", status="active"))
+                    asset = create_asset(db, AssetCreate(
+                        project_id=project.id,
+                        asset_type="text",
+                        file_name="retry-source.txt",
+                        file_path="retry-source.txt",
+                        mime_type="text/plain",
+                    ))
+                    material = [{"topic": "retry-marker", "content": "RETRY-MATERIAL-MUST-SURVIVE"}]
+                    config = {
+                        "title": "Retry Export",
+                        "payload": material,
+                        "source_asset_id": asset.id,
+                    }
+                    original = create_task(db, TaskCreate(
+                        project_id=project.id,
+                        asset_id=asset.id,
+                        task_type=task_type,
+                        input_config=config,
+                    ))
+                    original.status = "failed"
+                    db.commit()
+                    original_id = original.id
+                    source_asset_id = asset.id
+                finally:
+                    db.close()
+
+                dispatched = []
+                try:
+                    with patch(f"app.api.v1.tasks.{worker_name}.delay", side_effect=dispatched.append):
+                        response = TestClient(app).post(f"/api/v1/tasks/{original_id}/retry")
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(len(dispatched), 1)
+                    retry_payload = dispatched[0]
+                    self.assertEqual(retry_payload["payload"], material)
+                    self.assertEqual(retry_payload["title"], "Retry Export")
+                    self.assertEqual(retry_payload["source_asset_id"], source_asset_id)
+                    self.assertEqual(retry_payload["input_config"]["payload"], material)
+
+                    worker = getattr(jobs, worker_name)
+                    result = worker.run(retry_payload)
+                    output_path = result["paths"]["manifest"] if task_type == "export_skill" else result["path"]
+                    output = Path(output_path).read_text(encoding="utf-8")
+                    self.assertIn("Retry Export", output)
+                    self.assertIn("RETRY-MATERIAL-MUST-SURVIVE", output)
+
+                    db = SessionLocal()
+                    try:
+                        stored = get_task(db, response.json()["id"])
+                        traces = db.query(TraceLink).filter(
+                            TraceLink.source_id == source_asset_id,
+                            TraceLink.target_type == "artifact",
+                        ).all()
+                        self.assertEqual(stored.status, "success")
+                        self.assertEqual(len(traces), artifact_count)
+                    finally:
+                        db.close()
+                finally:
+                    engine.dispose()
 
     def test_export_skill_job_is_idempotent_for_artifacts_and_trace_links(self):
         with tempfile.TemporaryDirectory() as tmp_dir:

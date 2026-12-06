@@ -258,7 +258,7 @@ jobs:
     # 真机读取读的是公网文档，所以这里只验材料链（read → expand → replay），
     # 不下载媒体、不起浏览器、不加载 ASR 模型。
     if: |
-      (github.event_name == 'workflow_dispatch' && inputs.real_read != 'false')
+      (github.event_name == 'workflow_dispatch' && inputs.include_self_hosted != 'false' && inputs.real_read != 'false')
       || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: [self-hosted, windows, x64, regrevia-win]
     timeout-minutes: 45

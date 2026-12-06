@@ -1026,6 +1026,14 @@ class TaskDispatchFlowTests(unittest.TestCase):
             self.assertIn("Task dispatch failed", body["error_message"])
             self.assertIn("redis offline", body["error_message"])
 
+            diagnostics = client.get(f"/api/v1/tasks/{body['id']}/diagnostics")
+            self.assertEqual(diagnostics.status_code, 200)
+            self.assertFalse(diagnostics.json()["can_cancel"])
+            self.assertTrue(diagnostics.json()["can_retry"])
+            canceled = client.post(f"/api/v1/tasks/{body['id']}/cancel")
+            self.assertEqual(canceled.status_code, 409)
+            self.assertEqual(canceled.json()["detail"], "Task is already finished")
+
             db = SessionLocal()
             try:
                 stored = get_task(db, body["id"])
@@ -1162,6 +1170,83 @@ class TaskDispatchFlowTests(unittest.TestCase):
                 self.assertIn("scenes", parsed_by_kind["scene"])
                 self.assertIn("rules", parsed_by_kind["rule"])
                 self.assertIn("concepts", parsed_by_kind["concept"])
+            finally:
+                db.close()
+                engine.dispose()
+
+    def test_analyze_retry_can_succeed_until_retries_are_exhausted(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            os.environ["DATABASE_URL"] = f"sqlite:///{Path(tmp_dir) / 'envoy-analyze-retry-test.db'}"
+            os.environ["ENVOY_STORAGE_MODE"] = "local"
+            os.environ["OLLAMA_MODEL"] = ""
+            for name in list(sys.modules):
+                if name.startswith("app."):
+                    sys.modules.pop(name, None)
+
+            from app.db.base import Base
+            from app.db.session import SessionLocal, engine
+            import app.models  # noqa: F401
+            from app.models.semantic_unit import SemanticUnit
+            from app.schemas.project import ProjectCreate
+            from app.schemas.task import TaskCreate
+            from app.services.crud_service import create_project, create_task, get_task
+            from app.workers import jobs
+
+            Base.metadata.create_all(bind=engine)
+            db = SessionLocal()
+            try:
+                project = create_project(db, ProjectCreate(name="analysis retry", description="", domain_type="knowledge", status="active"))
+                task = create_task(db, TaskCreate(
+                    project_id=project.id,
+                    task_type="analyze",
+                    input_config={"text": "source material survives a transient analysis error"},
+                ))
+                payload = {
+                    "task_id": task.id,
+                    "project_id": project.id,
+                    "asset_id": None,
+                    "input_config": task.input_config,
+                }
+                build = jobs.build_analysis_payload
+                attempts = 0
+
+                def fail_once(*args, **kwargs):
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts == 1:
+                        raise RuntimeError("temporary analysis outage")
+                    return build(*args, **kwargs)
+
+                with patch("app.workers.jobs.build_analysis_payload", side_effect=fail_once):
+                    # Eager mode performs the retry inline, just as the worker
+                    # performs a later delivery with the same database task id.
+                    first = jobs.analyze_job.apply(args=(payload,), retries=0)
+                    self.assertTrue(first.successful(), first.result)
+                    self.assertEqual(first.result["status"], "analyzed")
+                    self.assertEqual(attempts, 2)
+                    db.expire_all()
+                    self.assertEqual(get_task(db, task.id).status, "success")
+                    units = db.query(SemanticUnit).filter(SemanticUnit.project_id == project.id).all()
+                    self.assertEqual(len(units), 3)
+
+                exhausted_task = create_task(db, TaskCreate(
+                    project_id=project.id,
+                    task_type="analyze",
+                    input_config={"text": "this attempt has exhausted its retries"},
+                ))
+                exhausted_payload = {
+                    "task_id": exhausted_task.id,
+                    "project_id": project.id,
+                    "asset_id": None,
+                    "input_config": exhausted_task.input_config,
+                }
+                with patch("app.workers.jobs.build_analysis_payload", side_effect=RuntimeError("persistent analysis outage")):
+                    exhausted = jobs.analyze_job.apply(
+                        args=(exhausted_payload,), retries=jobs.analyze_job.max_retries,
+                    )
+                self.assertEqual(exhausted.state, "FAILURE")
+                db.expire_all()
+                self.assertEqual(get_task(db, exhausted_task.id).status, "failed")
             finally:
                 db.close()
                 engine.dispose()

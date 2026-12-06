@@ -40,12 +40,19 @@ def media_project(db_session, tmp_path):
     source_path = tmp_path / "demo.mp4"
     source_path.write_bytes(b"video")
 
+    stored_file_path = str(source_path)
+    if jobs.storage_client.mode == "local":
+        # Local uploads store an object name, not the uploader's absolute path.
+        stored_file_path = jobs.storage_client.upload_bytes(
+            "demo.mp4", source_path.read_bytes(), "video/mp4"
+        )["object_name"]
+
     asset = Asset(
         id=asset_id,
         project_id=project_id,
         asset_type="video",
         file_name="demo.mp4",
-        file_path=str(source_path),
+        file_path=stored_file_path,
         mime_type="video/mp4",
     )
     task = ProcessingTask(

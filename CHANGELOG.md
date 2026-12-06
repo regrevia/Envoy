@@ -2,6 +2,8 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.66 - 2026-12-06
+
 ### 中文
 
 - MCP 桥接接受省略、`null` 或空白的 `request_id`：这三种写法都表示「由 Envoy 生成」，
@@ -28,6 +30,16 @@
   `source`、`request_id`、`session_id` 不参与形状，因为这些都不改变工作量。同一文件、
   同一种读法仍然复用上一次的转写；`goal` 属于宿主侧阅读指令，`local_video.read_local_video()`
   与 `reader._serialize_read_request()` 的指纹也一并去掉它。
+
+- 后台任务状态与重试恢复一致：本地服务重启会重新投递 `public_page_to_markdown`，不再静默留下
+  `pending/running`；导出任务手动 retry 会保留素材、标题与 `source_asset_id` 溯源，不再生成空报告；
+  `analyze_job` 只在自动重试耗尽后写入 `failed`，后续成功不会再被终态保护吞掉；`dispatch_failed`
+  的诊断、取消接口与数据库统一按终态处理，诊断只建议有效的 retry。
+
+- 登录交接与正式读取采用同一拦截判定：闲鱼「非法访问」不再被复检误报为 readable；登录窗口在等待
+  期间取消后，`envoy_auth open` 返回 `result=canceled` 和重新打开指引；Chromium profile 被占用时，
+  `TargetClosedError` 会归类为 `reason_code=profile_busy`，分别指引复用活跃窗口、关闭占用进程或重试恢复遗留锁，
+  不要求删除活跃锁。
 
 - 闲鱼商品链接落到「非法访问」提示或只含站点导航的空壳时，返回结构化失败并记录落地页与浏览器回退情况。
 
@@ -91,6 +103,19 @@
   none of them changes the work. The same file read the same way still replays
   the earlier transcript, and `goal` is also out of the fingerprint in
   `local_video.read_local_video()` and `reader._serialize_read_request()`.
+
+- Backend task recovery and retries now agree with the task API: a local-service restart requeues
+  `public_page_to_markdown` instead of leaving it pending or running; a manual export retry preserves its
+  material, title and `source_asset_id` trace instead of producing an empty report; `analyze_job` writes
+  `failed` only after its automatic retries are exhausted, so a later success is not discarded by the
+  terminal-state guard; and `dispatch_failed` is consistently terminal in diagnostics, cancellation and
+  the database, leaving retry as the available action.
+
+- Sign-in verification now uses the reader's marketplace-block verdict: a Goofish "illegal access" shell is
+  no longer reported as readable. Canceling the sign-in window while `envoy_auth open` waits returns
+  `result=canceled` with reopening instructions. A Chromium profile collision now reports
+  `reason_code=profile_busy`, with separate recovery steps for an active window, an owning browser process,
+  and a stale lock; it never asks the user to delete an active lock.
 
 - Goofish listing reads report a structured failure when the site serves an access notice or navigation-only shell, with the landing page and browser fallback recorded.
 

@@ -10,6 +10,8 @@ import zipfile
 import zlib
 import subprocess
 import tempfile
+import time
+from typing import Callable
 from html import escape as html_escape
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from xml.etree import ElementTree
@@ -3790,7 +3792,10 @@ def analyze_job(self, payload: dict):
         _safe_update(db, task_id, "success", 100, result_summary="analysis done")
         return {"status": "analyzed", "payload": payload}
     except Exception as exc:
-        _safe_update(db, payload.get("task_id"), "failed", 100, error_message=str(exc))
+        # A retryable attempt is not the final failure. Writing ``failed`` here
+        # would make the terminal-state guard discard the next attempt's success.
+        if self.request.retries >= self.max_retries:
+            _safe_update(db, payload.get("task_id"), "failed", 100, error_message=str(exc))
         raise self.retry(exc=exc, countdown=2)
     finally:
         db.close()

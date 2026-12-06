@@ -42,7 +42,8 @@ def test_only_dispatch_and_release_run():
 
 def test_self_hosted_jobs_are_labelled():
     text = workflow()
-    assert text.count("runs-on: [self-hosted, windows, x64, regrevia-win]") == 2
+    # Two install legs and one real-read leg share the same opt-out guard.
+    assert text.count("runs-on: [self-hosted, windows, x64, regrevia-win]") == 3
     assert "runs-on: windows-2022" in text, "keep a hosted clean-machine leg"
 
 

@@ -310,6 +310,7 @@ def start(
         "phase": str(current.get("phase") or ""),
         "egress_blocked": bool(current.get("egress_blocked")),
         "reason": str(current.get("reason") or ""),
+        "reason_code": str(current.get("reason_code") or ""),
     }
 
 
@@ -555,6 +556,7 @@ def _worker(
             {
                 "status": "failed",
                 "reason": f"profile_busy: {exc}",
+                "reason_code": "profile_busy",
                 "updated_at": time.time(),
             },
         )
@@ -562,15 +564,24 @@ def _worker(
     except Exception as exc:  # pragma: no cover - depends on the local browser
         shot.unlink(missing_ok=True)
         shot_tmp.unlink(missing_ok=True)
+        # Chromium reports an external profile owner as TargetClosedError rather
+        # than as a timeout on Envoy's own lease. Preserve that distinction for
+        # the caller instead of hiding it behind a generic browser failure.
+        busy = any(marker in str(exc).lower() for marker in (
+            "process_singleton",
+            "profile is already in use",
+            "singletonlock",
+        ))
         _write_state(
             action_id,
             {
                 "status": "failed",
-                "reason": f"{type(exc).__name__}: {exc}",
+                "reason": f"profile_busy: {exc}" if busy else f"{type(exc).__name__}: {exc}",
+                "reason_code": "profile_busy" if busy else "browser_launch_failed",
                 "updated_at": time.time(),
             },
         )
-        return 1
+        return 2 if busy else 1
     shot.unlink(missing_ok=True)
     shot_tmp.unlink(missing_ok=True)
     if status == "signed_in":

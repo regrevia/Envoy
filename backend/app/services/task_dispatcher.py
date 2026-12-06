@@ -77,6 +77,7 @@ def recover_interrupted_local_tasks(db: Session) -> int:
         mixed_assets_to_markdown_job,
         ping_job,
         preprocess_job,
+        public_page_to_markdown_job,
         sample_job,
         video_batch_to_markdown_job,
         video_to_markdown_job,
@@ -94,6 +95,7 @@ def recover_interrupted_local_tasks(db: Session) -> int:
         "video_to_markdown": video_to_markdown_job,
         "video_batch_to_markdown": video_batch_to_markdown_job,
         "mixed_assets_to_markdown": mixed_assets_to_markdown_job,
+        "public_page_to_markdown": public_page_to_markdown_job,
     }
     tasks = (
         db.query(ProcessingTask)

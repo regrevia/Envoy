@@ -275,7 +275,12 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
         and (original.hostname or "").removeprefix("www.")
         == (landed.hostname or "").removeprefix("www.")
     )
-    page_matches = not login_route and not redirected_to_homepage
+    # The reader already recognizes marketplace risk-control shells whose short
+    # text otherwise looks like readable content to this verification pass.
+    from .reader import _challenge_suggests_marketplace_block
+
+    marketplace_blocked = _challenge_suggests_marketplace_block(page.url, title, text)
+    page_matches = not login_route and not redirected_to_homepage and not marketplace_blocked
     media_access = page_matches and bool(media_urls)
     headless_reusable = page_matches and (
         media_access or (bool(text.strip()) and not looks_like_login)
@@ -288,6 +293,8 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             authflow.mark_profile_session(urlparse(str(source_url or "")).hostname or "")
         except Exception:  # noqa: BLE001 - the verification result still stands
             pass
+    elif marketplace_blocked:
+        reason = "source_blocked"
     elif redirected_to_homepage:
         reason = "redirected_to_homepage"
     elif looks_like_login:

@@ -399,6 +399,56 @@ def test_a_profile_held_by_another_browser_fails_without_claiming_a_sign_in(tmp_
     assert auth_session.read_state("auth-busy").get("screenshot") in (None, "")
 
 
+def test_chromium_profile_lock_has_a_specific_recovery_path(tmp_path, monkeypatch):
+    from playwright.sync_api import Error as PlaywrightError
+
+    work = auth_session._session_dir("auth-external-profile-lock")
+    work.mkdir(parents=True)
+    launch_error = PlaywrightError(
+        "BrowserType.launch_persistent_context: Target page, context or browser has been closed\n"
+        "process_singleton_posix.cc: Failed to create singleton: "
+        "profile is already in use by another Chromium process."
+    )
+
+    class _Chromium:
+        def launch_persistent_context(self, *args, **kwargs):
+            raise launch_error
+
+    class _Manager:
+        def __enter__(self):
+            return types.SimpleNamespace(chromium=_Chromium())
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", lambda: _Manager())
+    assert auth_session._worker(
+        "https://mp.weixin.qq.com/s/fixture",
+        "auth-external-profile-lock",
+        work,
+        30,
+        True,
+    ) == 2
+    state = auth_session.read_state("auth-external-profile-lock")
+    assert state["reason_code"] == "profile_busy"
+    assert state["reason"].startswith("profile_busy:")
+
+    monkeypatch.setattr(auth_session, "start", lambda *args, **kwargs: {
+        "action_id": "auth-external-profile-lock",
+        "status": "failed",
+        "browser": "visible",
+        **state,
+    })
+    payload = mcp._auth_payload({
+        "action": "open", "action_id": "auth-external-profile-lock", "visible": True,
+    })
+    assert payload["result"] == "blocked"
+    assert payload["reason_code"] == "profile_busy"
+    assert "envoy_auth status" in payload["instruction"]
+    assert "stale lock" in payload["instruction"]
+    assert "delete" not in payload["instruction"].lower()
+
+
 def test_auth_shot_reports_a_qr_code_or_browser_error(monkeypatch, capsys):
     args = types.SimpleNamespace(
         url="https://zhuanlan.zhihu.com/p/1",
@@ -488,6 +538,25 @@ def test_visible_sign_in_is_default_and_never_returns_a_picture(monkeypatch):
     assert "browser window" in payload["instruction"]
 
 
+def test_open_does_not_keep_waiting_after_the_window_is_canceled(monkeypatch):
+    monkeypatch.setattr(
+        auth_session,
+        "start",
+        lambda *args, **kwargs: {
+            "action_id": "auth-canceled",
+            "source_url": "https://example.com/login",
+            "status": "canceled",
+            "browser": "visible",
+            "screen_path": "/tmp/stale-sign-in.png",
+        },
+    )
+    payload = mcp._auth_payload({"action": "open", "action_id": "auth-canceled"})
+    assert payload["status"] == "canceled"
+    assert payload["result"] == "canceled"
+    assert "screen_path" not in payload
+    assert "original url" in payload["instruction"]
+
+
 def test_old_submit_call_does_not_forward_secrets():
     payload = mcp._auth_payload({"action": "submit", "action_id": "auth-old", "code": "123456"})
     assert payload["result"] == "blocked"
@@ -568,6 +637,38 @@ def test_verify_rejects_a_login_route_even_when_it_loads_content(monkeypatch):
     result = auth_window.verify_source("https://example.com/article")
     assert result["headless_reusable"] is False
     assert result["reason"] == "still_behind_login"
+
+
+def test_verify_uses_the_readers_marketplace_block_verdict(monkeypatch):
+    from envoy_cli import auth_window, authflow, browser
+
+    blocked_url = "https://www.goofish.com/item?id=123"
+    readable_url = "https://www.goofish.com/item?id=456"
+    pages = {
+        blocked_url: browser.BrowserPage(
+            url=blocked_url, title="闲鱼", text="非法访问", html="", media_urls=(),
+        ),
+        readable_url: browser.BrowserPage(
+            url=readable_url,
+            title="九成新相机",
+            text="九成新相机，价格 800 元，上海自提。",
+            html="",
+            media_urls=(),
+        ),
+    }
+    marked = []
+    monkeypatch.setattr(browser, "read_page", lambda url, **kwargs: pages[url])
+    monkeypatch.setattr(authflow, "mark_profile_session", marked.append)
+
+    blocked = auth_window.verify_source(blocked_url)
+    readable = auth_window.verify_source(readable_url)
+
+    assert blocked["page_access"] is False
+    assert blocked["headless_reusable"] is False
+    assert blocked["reason"] == "source_blocked"
+    assert readable["page_access"] is True
+    assert readable["reason"] == "readable"
+    assert marked == ["www.goofish.com"]
 
 
 @pytest.mark.parametrize(("url", "sign_in"), [

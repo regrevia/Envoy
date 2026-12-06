@@ -95,7 +95,7 @@ def _task_staleness(task):
 
 
 def _can_cancel(task):
-    return task.status in {"pending", "running", "dispatch_failed"}
+    return task.status in {"pending", "running"}
 
 
 def _can_retry(task):
@@ -235,7 +235,7 @@ def cancel_task_api(task_id: str, db: Session = Depends(get_db)):
     task = get_task(db, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    if task.status in {"success", "failed", "canceled"}:
+    if task.status in {"success", "failed", "canceled", "dispatch_failed"}:
         raise HTTPException(status_code=409, detail="Task is already finished")
     task = update_task_status(db, task_id, "canceled", task.progress, result_summary="Task canceled by user")
     return _task_payload(task)
@@ -262,7 +262,10 @@ def retry_task_api(task_id: str, db: Session = Depends(get_db)):
     )
     payload = _validated_task_payload(db, payload)
     task = create_task(db, payload)
-    dispatch_task(db, task, worker, payload.model_dump())
+    # Export workers receive their material at the top level on the first run.
+    # Keep the nested config for task storage and generic workers, but restore
+    # that original dispatch shape on retry instead of exporting an empty report.
+    dispatch_task(db, task, worker, {**payload.model_dump(), **input_config})
     refreshed = get_task(db, task.id)
     return _task_payload(refreshed or task)
 

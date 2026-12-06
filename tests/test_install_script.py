@@ -23,7 +23,14 @@ def _stubs(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(0o755)
     envoy = bin_dir / "envoy"
-    envoy.write_text('#!/bin/sh\necho "envoy 0.1.14"\n')
+    envoy.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = doctor ]; then\n'
+        '  echo \'{"cli_version":"0.1.14","protocol_version":"envoy.read/1"}\'\n'
+        "else\n"
+        '  echo "envoy 0.1.14"\n'
+        "fi\n"
+    )
     envoy.chmod(0o755)
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
@@ -91,6 +98,9 @@ def test_mcp_target_merges_instead_of_replacing(tmp_path):
     config.write_text('{"mcpServers": {"other": {"command": "other"}}}')
     env.pop("ENVOY_DRY_RUN", None)
     env["ENVOY_VERSION"] = "0.1.14"
+    # This fixture checks config merging, not provisioning the optional browser
+    # and Whisper weights that the default full profile promises.
+    env["ENVOY_PROFILE"] = "minimal"
     result = _run(["mcp"], env)
     assert result.returncode == 0, result.stderr
     import json
@@ -126,6 +136,7 @@ def test_skill_target_unpacks_the_release_zip(tmp_path):
     env.pop("ENVOY_DRY_RUN", None)
     env["ENVOY_VERSION"] = "0.1.14"
     env["ENVOY_SKILL_DIR"] = str(tmp_path / "skill")
+    env["ENVOY_PROFILE"] = "minimal"
     result = _run(["skill"], env)
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "skill" / "SKILL.md").is_file()
@@ -198,7 +209,10 @@ def test_uv_is_bootstrapped_when_only_an_old_python3_exists(tmp_path):
         '    for arg in "$@"; do dir="$arg"; done\n'
         '    mkdir -p "$dir/bin"\n'
         '    printf \'#!/bin/sh\\ncase "$2" in *version_info*) exit 0;; esac\\nexec /usr/bin/python3 "$@"\\n\' > "$dir/bin/python"\n'
-        '    printf \'#!/bin/sh\\necho "{\\\"cli_version\\\":\\\"0.1.14\\\"}"\\n\' > "$dir/bin/envoy"\n'
+        '    cat > "$dir/bin/envoy" <<\'EOS\'\n'
+        '#!/bin/sh\n'
+        'if [ "$1" = doctor ]; then echo \'{"cli_version":"0.1.14","protocol_version":"envoy.read/1"}\'; fi\n'
+        'EOS\n'
         '    chmod +x "$dir/bin/python" "$dir/bin/envoy"\n'
         '    ;;\n'
         'esac\n'
@@ -215,6 +229,9 @@ def test_uv_is_bootstrapped_when_only_an_old_python3_exists(tmp_path):
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "ENVOY_HOME": str(runtime),
         "ENVOY_VERSION": "0.1.14",
+        # Keep the bootstrap test focused on the runtime: full also promises
+        # a browser and ASR model this deliberately small fixture cannot have.
+        "ENVOY_PROFILE": "minimal",
     }
     result = subprocess.run(
         ["sh", str(SCRIPT), "mcp"], env=env, capture_output=True, text=True, timeout=120

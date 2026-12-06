@@ -58,7 +58,10 @@ jobs:
           tests/test_repo_consistency.py
           tests/test_dsh_plugin.py
           tests/test_public_page_ingestion.py
+          tests/test_install_script.py
         working-directory: .
+      - name: 离线验证安装器 / Verify installers without downloads
+        run: bash scripts/check_installer_offline.sh
       - name: 校验版本与生成物 / Check versions and generated artifacts
         run: |
           python scripts/check_versions.py --check
@@ -179,6 +182,7 @@ jobs:
           tests/test_skill_bundle.py
           tests/test_repo_consistency.py
           tests/test_video_evidence_eval.py
+          tests/test_install_script.py
 
   dsh-plugin:
     name: DSH 插件测试 / DSH plugin tests

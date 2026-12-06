@@ -507,6 +507,9 @@ class DeliveryPackageValidatorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             video_path = Path(tmp_dir) / "short.mp4"
             video_path.write_bytes(b"fake short video")
+            # The duration guard returns before importing ASR. A tiny module is
+            # enough for its dependency preflight; no model download is needed.
+            (Path(tmp_dir) / "whisper.py").write_text("# duration-test fixture\n", encoding="utf-8")
             completed = subprocess.run(
                 [
                     sys.executable,
@@ -525,7 +528,7 @@ class DeliveryPackageValidatorTests(unittest.TestCase):
                     **os.environ,
                     "FFMPEG_BIN": sys.executable,
                     "FFPROBE_BIN": sys.executable,
-                    "PYTHONPATH": str(BACKEND_DIR),
+                    "PYTHONPATH": f"{tmp_dir}{os.pathsep}{BACKEND_DIR}",
                 },
                 text=True,
                 stdout=subprocess.PIPE,

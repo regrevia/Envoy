@@ -2673,7 +2673,23 @@ def _auth_payload(arguments: dict) -> dict:
             return payload
         if result.get("status") == "failed":
             payload["result"] = "blocked"
-            payload["instruction"] = "The browser could not open. Check the reported reason before retrying."
+            if result.get("reason_code") == "profile_busy" or str(result.get("reason") or "").startswith("profile_busy:"):
+                payload["reason_code"] = "profile_busy"
+                payload["instruction"] = (
+                    "Another browser is using the Envoy profile. If its sign-in window is open, "
+                    "finish sign-in there and call envoy_auth status. Otherwise close that browser "
+                    "and retry open; if no browser remains, retry open to recover a stale lock."
+                )
+            else:
+                payload["instruction"] = "The browser could not open. Check the reported reason before retrying."
+            return payload
+        if result.get("status") == "canceled":
+            payload.pop("screen_path", None)
+            payload["result"] = "canceled"
+            payload["instruction"] = (
+                "The sign-in session was canceled. Call envoy_auth open with the original url "
+                "to start a new session."
+            )
             return payload
         if result.get("status") == "signed_in":
             return _finish_auth_verification(payload)

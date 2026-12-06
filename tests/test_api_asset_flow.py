@@ -272,7 +272,9 @@ class ApiAssetFlowTests(unittest.TestCase):
                     )
 
                 self.assertEqual(response.status_code, 503)
-                self.assertEqual(response.json()["detail"], "Storage backend unavailable: minio-sdk-missing")
+                detail = response.json()["detail"]
+                self.assertTrue(detail.startswith("Storage backend unavailable: minio-sdk-missing"))
+                self.assertIn("ENVOY_STORAGE_MODE=local", detail)
                 self.assertEqual(client.get("/api/v1/assets").json(), [])
             finally:
                 engine.dispose()

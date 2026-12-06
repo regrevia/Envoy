@@ -238,7 +238,9 @@ def test_one_blocked_material_does_not_touch_the_others_delivery():
 
     task = task.with_material(good).with_material(bad)
 
-    assert task.state == lt.FAILED
+    # A network error is recoverable: keep the task resumable without
+    # discarding the other material's completed delivery.
+    assert task.state == lt.BLOCKED
     assert task.material("https://example.test/a.pdf").delivered_chars == 12000
     assert task.material("https://example.test/b.pdf").delivered_chars == 0
     assert task.material("https://example.test/b.pdf").errors == ("network_error",)

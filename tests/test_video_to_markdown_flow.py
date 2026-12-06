@@ -184,6 +184,60 @@ def test_local_task_recovery_requeues_interrupted_video_tasks(tmp_path, monkeypa
         engine.dispose()
 
 
+def test_local_task_recovery_requeues_public_page_tasks(tmp_path, monkeypatch):
+    """Public-page jobs are created through the video API, so recovery must
+    dispatch them to the same worker instead of silently leaving them active."""
+    import os
+
+    os.environ["DATABASE_URL"] = f"sqlite:///{tmp_path / 'envoy-page-recovery.db'}"
+    os.environ["ENVOY_TASK_EXECUTION_MODE"] = "local"
+    for name in list(sys.modules):
+        if name.startswith("app."):
+            sys.modules.pop(name, None)
+
+    from app.db.base import Base
+    from app.db.session import SessionLocal, engine
+    import app.models  # noqa: F401
+    from app.schemas.project import ProjectCreate
+    from app.schemas.task import TaskCreate
+    from app.services.crud_service import create_project, create_task
+    from app.services.task_dispatcher import recover_interrupted_local_tasks
+    from app.workers.jobs import public_page_to_markdown_job
+
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        project = create_project(db, ProjectCreate(name="page recovery", description="", domain_type="video", status="active"))
+        config = {
+            "source_url": "https://example.com/interrupted-page",
+            "source_kind": "public_page",
+            "title": "Interrupted page",
+        }
+        tasks = [
+            create_task(db, TaskCreate(
+                project_id=project.id,
+                task_type="public_page_to_markdown",
+                input_config=config,
+            ))
+            for _ in range(2)
+        ]
+        tasks[1].status = "running"
+        db.commit()
+        dispatched = []
+        monkeypatch.setattr(
+            "app.services.task_dispatcher.dispatch_task",
+            lambda db, task, worker, payload: dispatched.append((task.id, worker, payload)) or {"id": task.id},
+        )
+
+        assert recover_interrupted_local_tasks(db) == 2
+        assert [row[0] for row in dispatched] == [task.id for task in tasks]
+        assert all(row[1] is public_page_to_markdown_job for row in dispatched)
+        assert all(row[2] == config for row in dispatched)
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def test_video_batch_and_append_api_create_independent_library_tasks(tmp_path):
     import os
 

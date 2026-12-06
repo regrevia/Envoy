@@ -43,7 +43,11 @@ class RuntimeSafetyTests(unittest.TestCase):
 
         media_service = reload_media_service()
         context = multiprocessing.get_context("spawn")
-        process_api = types.SimpleNamespace(Queue=context.Queue, Process=context.Process)
+        process_api = types.SimpleNamespace(
+            Queue=context.Queue,
+            Process=context.Process,
+            current_process=multiprocessing.current_process,
+        )
         with patch.object(media_service, "MEDIA_OCR_TIMEOUT_SEC", 10), \
             patch.object(media_service, "_ocr_worker", large_ocr_result_worker), \
             patch.object(media_service, "multiprocessing", process_api):
@@ -399,7 +403,7 @@ class RuntimeSafetyTests(unittest.TestCase):
             def transcribe(self, audio_path, **kwargs):
                 return {"text": f"transcribed {audio_path}", "segments": [{"text": audio_path}]}
 
-        fake_whisper = types.SimpleNamespace(load_model=lambda model_name: calls.append(model_name) or FakeModel())
+        fake_whisper = types.SimpleNamespace(load_model=lambda model_name, **kwargs: calls.append(model_name) or FakeModel())
         sys.modules["whisper"] = fake_whisper
         try:
             os.environ["MEDIA_WHISPER_MODEL"] = "base"
@@ -427,7 +431,7 @@ class RuntimeSafetyTests(unittest.TestCase):
             def transcribe(self, audio_path, **kwargs):
                 return {"text": f"tiny transcript {audio_path}", "segments": []}
 
-        fake_whisper = types.SimpleNamespace(load_model=lambda model_name: calls.append(model_name) or FakeModel())
+        fake_whisper = types.SimpleNamespace(load_model=lambda model_name, **kwargs: calls.append(model_name) or FakeModel())
         sys.modules["whisper"] = fake_whisper
         try:
             os.environ["MEDIA_WHISPER_MODEL"] = "tiny"
