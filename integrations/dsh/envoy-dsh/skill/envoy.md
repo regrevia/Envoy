@@ -304,6 +304,9 @@ to scan, set `visible: false` and show the site's QR code only if
 After the user finishes, call `action: "status"`. Continue with `mcp__envoy__envoy_read`
 when the status is `verified`. If verification fails, report the reason and
 keep the items paused. `action: "cancel"` closes the sign-in browser.
+Repeated `open` calls for one action reuse its active worker instead of starting
+another browser. A URL containing a username or password is rejected; credentials
+must never be embedded in the link.
 
 A page read with `scope.include_visual: true` also returns one picture of the page
 as it rendered (`transform.derived: "page_screenshot"`, `image/png`), and the text
@@ -322,7 +325,9 @@ Importing an existing browser session is opt-in. When the user chooses to
 reuse a local browser session for the target site and has enabled
 `envoy auth handoff on`, call `action: "import"` with that link and the chosen
 browser, then re-read the original link. The import confirms a local copy.
-Cookie values never leave the machine and are never printed.
+Cookie values never leave the machine and are never printed. They are matched by
+domain, path, Secure and expiry before use. Clearing imported sessions also
+removes their derived yt-dlp cookie jars.
 
 Hooks are optional, not required for normal use. A host may wrap tool calls for
 logging, caching, or usage accounting, but the Envoy request/response contract
@@ -396,10 +401,15 @@ or recommendation videos never enter video ASR as evidence for the note.
 ## Common Video Links
 
 Send YouTube, Bilibili, Douyin, TikTok, Kuaishou, Weibo, and Vimeo single-video
-links through `mcp__envoy__envoy_read`. It reads them today, with the caveats below.
+links through `mcp__envoy__envoy_read`. It reads them today, with the caveats below. Bilibili
+`av<ID>` links use the public `aid` metadata query; `b23.tv` and `bili2233.cn`
+share aliases are both resolved before that read.
 
 A single post link (`https://x.com/<user>/status/<id>`) is `supported`: send it
 to Envoy, which reads the text from X's own oEmbed endpoint without an account.
+The same applies to `mobile.x.com` and `mobile.twitter.com` post links. NPM
+package pages and `registry.npmjs.org/<package>` use the same public metadata
+endpoint; a registry root or package search is not a package read.
 A profile, list or search URL is not a post: do not send Instagram items
 (`/p/`, `/reel/`, `/tv/`) or an `x.com` / `twitter.com` profile to Envoy.
 The routing verdict for those is `unsupported`: the anonymous page is a login

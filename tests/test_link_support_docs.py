@@ -36,6 +36,10 @@ INSTAGRAM_ITEM = "https://www.instagram.com/reel/CxAbCdEfGh/"
 INSTAGRAM_PROFILE = "https://www.instagram.com/somecreator/"
 X_POST = "https://x.com/somecreator/status/1700000000000000000"
 TWITTER_POST = "https://twitter.com/somecreator/status/1700000000000000000"
+MOBILE_X_POST = "https://mobile.x.com/somecreator/status/1700000000000000000"
+MOBILE_TWITTER_POST = "https://mobile.twitter.com/somecreator/status/1700000000000000000"
+REGISTRY_PACKAGE = "https://registry.npmjs.org/left-pad"
+BILIBILI_AV = "https://www.bilibili.com/video/av170001"
 XIAOHONGSHU = "https://www.xiaohongshu.com/explore/66f0000000000000000000"
 DAILYMOTION = "https://www.dailymotion.com/video/x8abcdef"
 
@@ -48,6 +52,10 @@ LIVE_VERDICTS = [
     (INSTAGRAM_PROFILE, "unknown"),
     (X_POST, "supported"),
     (TWITTER_POST, "supported"),
+    (MOBILE_X_POST, "supported"),
+    (MOBILE_TWITTER_POST, "supported"),
+    (REGISTRY_PACKAGE, "supported"),
+    (BILIBILI_AV, "supported"),
     ("https://x.com/somecreator", "unsupported"),
     (XIAOHONGSHU, "unknown"),
     (DAILYMOTION, "unknown"),
@@ -57,6 +65,9 @@ LIVE_VERDICTS = [
 DOC_ROWS = [
     ("youtube.com/watch", "supported"),
     ("youtu.be/<id>", "supported"),
+    ("/video/av<ID>", "supported"),
+    ("bili2233.cn", "supported"),
+    ("registry.npmjs.org/<package>", "supported"),
     ("tiktok.com", "supported"),
     ("vm.tiktok.com", "supported"),
     ("instagram.com/p/", "unsupported"),
@@ -137,6 +148,17 @@ def test_skill_and_hook_agree_on_an_x_post() -> None:
     assert "Do not call Envoy tools" not in post
     assert "Do not call Envoy tools" in profile
     assert "`x.com`" in _skill_video_section()
+
+
+def test_skill_and_hook_cover_mobile_x_and_bilibili_aliases() -> None:
+    mobile = build_prompt_context([MOBILE_X_POST], language="en")
+    assert "Read these links with `envoy_read`" in mobile
+    assert "Do not call Envoy tools" not in mobile
+    section = _skill_video_section()
+    assert "mobile.twitter.com" in section
+    assert "bili2233.cn" in section
+    assert "`aid`" in section
+    assert "registry.npmjs.org/<package>" in section
 
 
 def test_hook_still_routes_youtube_to_envoy() -> None:

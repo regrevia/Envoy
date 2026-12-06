@@ -138,7 +138,10 @@ def classify_public_url(value: str) -> str:
         if re.match(r"^/(?:reel|reels|tv)/", path):
             return "video_page"
         return "platform_page"
-    if host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
+    if host in {
+        "x.com", "www.x.com", "mobile.x.com",
+        "twitter.com", "www.twitter.com", "mobile.twitter.com",
+    }:
         return "platform_page"
     if host in _KUAISHOU_HOSTS:
         if host == "k.kuaishou.com":
@@ -290,7 +293,7 @@ _UNSUPPORTED_HOSTS = {"linkedin.com", "apnews.com"}
 # A single public post is answerable through X's own oEmbed endpoint; a profile,
 # a search or a timeline is the login shell and stays unsupported, so the two
 # are decided by path and never by host alone.
-_X_HOSTS = {"x.com", "twitter.com"}
+_X_HOSTS = {"x.com", "twitter.com", "mobile.x.com", "mobile.twitter.com"}
 _X_STATUS_RE = re.compile(
     r"^/[A-Za-z0-9_]{1,15}/status(?:es)?/\d+", re.IGNORECASE
 )
@@ -344,6 +347,7 @@ _SUPPORTED_HOSTS = {
     "stackoverflow.com",
     "pypi.org",
     "npmjs.com",
+    "registry.npmjs.org",
     "lobste.rs",
     "meta.discourse.org",
     "movie.douban.com",

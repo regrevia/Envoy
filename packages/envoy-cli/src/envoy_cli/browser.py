@@ -1764,22 +1764,32 @@ def profile_cookie_rows(host: str) -> list[dict]:
     return rows
 
 
-def profile_cookie_header(host: str) -> str:
-    """The Cookie header Envoy's own profile holds for one host.
+def profile_cookie_header(url: str) -> str:
+    """The Cookie header Envoy's own profile holds for one complete URL.
 
-    The sign-in window is the only place a human can hand Envoy a session, and
-    it writes that session into this profile. A read that needs the session
-    must therefore ask the same profile, not a stale copy.
+    The cache key excludes query and userinfo but retains scheme and path: a
+    Secure or path-scoped session must never be reused on the wrong endpoint.
     """
 
-    key = str(host or "").strip().lower()
-    if not key:
+    parts = urlparse(str(url or "").strip())
+    host = (parts.hostname or "").lower()
+    if not host:
         return ""
+    key = f"{parts.scheme.lower()}://{host}{parts.path or '/'}"
     if key in _COOKIE_HEADER_CACHE:
         return _COOKIE_HEADER_CACHE[key]
-    header = "; ".join(
-        f"{item['name']}={item['value']}" for item in profile_cookie_rows(key) if item.get("name")
-    )
+    from .cookies import cookie_matches_url
+
+    selected = []
+    for item in profile_cookie_rows(host):
+        if not item.get("name"):
+            continue
+        try:
+            if cookie_matches_url(item, url):
+                selected.append(item)
+        except Exception:  # noqa: BLE001 - an invalid scope is never an allowance
+            continue
+    header = "; ".join(f"{item['name']}={item['value']}" for item in selected)
     _COOKIE_HEADER_CACHE[key] = header
     return header
 

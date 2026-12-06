@@ -61,8 +61,9 @@ _HACKER_NEWS = re.compile(
     r"^https?://news\.ycombinator\.com/item\?(?:[^#]*&)?id=(?P<id>\d+)(?:[&#].*)?$"
 )
 _BILIBILI = re.compile(
-    r"^(?:https?://(?:www\.|m\.)?bilibili\.com/video/(?P<bvid>BV[0-9A-Za-z]{10})"
-    r"(?:[/?#].*)?|https?://b23\.tv/(?P<short>[\w-]+)/?(?:[?#].*)?)$"
+    r"^(?:https?://(?:www\.|m\.)?bilibili\.com/video/"
+    r"(?:(?P<bvid>BV[0-9A-Za-z]{10})|(?P<aid>av\d+))(?:[/?#].*)?"
+    r"|https?://(?P<share_host>b23\.tv|bili2233\.cn)/(?P<short>[\w-]+)/?(?:[?#].*)?)$"
 )
 _DOUBAN = re.compile(
     r"^https?://movie\.douban\.com/subject/(?P<id>\d+)/?(?:[?#].*)?$"
@@ -301,13 +302,15 @@ def _seconds(seconds: Any) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-def _resolve_b23(client: httpx.Client, code: str, budget: float) -> str | None:
-    """Follow one b23.tv hop and return the final public video URL."""
+def _resolve_b23(
+    client: httpx.Client, code: str, budget: float, *, host: str = "b23.tv"
+) -> str | None:
+    """Follow one registered Bilibili share host and return the public video URL."""
 
     if budget <= 0:
         return None
     response = _send(
-        client, "HEAD", f"https://b23.tv/{code}", budget, follow_redirects=False
+        client, "HEAD", f"https://{host}/{code}", budget, follow_redirects=False
     )
     location = response.headers.get("location")
     if not location:
@@ -431,15 +434,18 @@ def _hacker_news(client: httpx.Client, item_id: str, budget: float) -> dict | No
     return _result("hackernews", title, "\n".join(parts), f"https://news.ycombinator.com/item?id={item_id}")
 
 
-def _bilibili(client: httpx.Client, bvid: str, budget: float) -> dict | None:
+def _bilibili(client: httpx.Client, video_id: str, budget: float) -> dict | None:
+    # The same view endpoint takes an AV id as ``aid`` and a BV id as ``bvid``.
+    # Routing must preserve that distinction instead of treating every id as BV.
+    query = f"aid={video_id[2:]}" if video_id.startswith("av") else f"bvid={video_id}"
     payload = _get_json(
-        client, f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}", budget
+        client, f"https://api.bilibili.com/x/web-interface/view?{query}", budget
     )
     data = (payload or {}).get("data")
     if not isinstance(data, dict) or payload.get("code") != 0:
         return None
-    title = str(data.get("title") or "").strip() or f"Bilibili video {bvid}"
-    page_url = f"https://www.bilibili.com/video/{bvid}"
+    title = str(data.get("title") or "").strip() or f"Bilibili video {video_id}"
+    page_url = f"https://www.bilibili.com/video/{video_id}"
     parts = [title, page_url]
     owner = data.get("owner") if isinstance(data.get("owner"), dict) else {}
     uploader = str(owner.get("name") or "").strip()
@@ -667,18 +673,23 @@ _Backend = Callable[[httpx.Client, "re.Match[str]", float], "dict | None"]
 def _bilibili_route(
     client: httpx.Client, match: "re.Match[str]", budget: float
 ) -> dict | None:
-    """A video URL answers directly; a b23.tv short link is resolved first."""
+    """A video URL answers directly; a registered share alias is resolved first."""
 
-    bvid = match.group("bvid")
-    if bvid:
-        return _bilibili(client, bvid, budget)
-    resolved = _resolve_b23(client, match.group("short"), budget)
+    video_id = match.group("bvid") or match.group("aid")
+    if video_id:
+        return _bilibili(client, video_id, budget)
+    resolved = _resolve_b23(
+        client, match.group("short"), budget, host=match.group("share_host")
+    )
     if not resolved:
         return None
     redirected = _BILIBILI.match(resolved)
-    if not redirected or not redirected.group("bvid"):
+    if not redirected:
         return None
-    return _bilibili(client, redirected.group("bvid"), budget)
+    video_id = redirected.group("bvid") or redirected.group("aid")
+    if not video_id:
+        return None
+    return _bilibili(client, video_id, budget)
 
 
 _BACKENDS: dict[str, _Backend] = {

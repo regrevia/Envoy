@@ -537,6 +537,11 @@ def test_context_routes_a_single_x_post_to_envoy_but_not_a_profile():
     assert "以下链接不要调用 envoy 工具" in profile
     assert "https://x.com/user" in profile
 
+    mobile = build_prompt_context(["https://mobile.x.com/user/status/123"], host="codex")
+    assert "以下链接用 envoy_read 读" in mobile
+    assert "mobile.x.com/user/status/123" in mobile
+    assert "以下链接不要调用 envoy 工具" not in mobile
+
 
 def test_context_groups_links_in_english_too():
     supported = build_prompt_context(

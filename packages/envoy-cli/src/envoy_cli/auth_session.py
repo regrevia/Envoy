@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 
 from . import authflow, auth_window, process_control
+from .media import interprocess_file_lock
 
 _LOGIN_HINTS = (
     "登录",
@@ -178,6 +180,32 @@ def _write_state(action_id: str, payload: dict) -> None:
     os.replace(tmp, path)
 
 
+def _action_start_lock(action_id: str):
+    """Serialize worker creation for one action across processes."""
+
+    return interprocess_file_lock(
+        _session_dir(action_id) / "start.lock",
+        max_wait_seconds=30,
+        busy_message="Another sign-in open is already starting this browser session.",
+    )
+
+
+def _write_worker_state(action_id: str, payload: dict, attempt_id: str) -> bool:
+    """Publish worker state only while this attempt still owns the action."""
+
+    current = read_state(action_id)
+    if current.get("status") == "canceled":
+        return False
+    current_attempt = str(current.get("attempt_id") or "")
+    if current_attempt and current_attempt != attempt_id:
+        return False
+    _write_state(
+        action_id,
+        {**payload, **({"attempt_id": attempt_id} if attempt_id else {})},
+    )
+    return True
+
+
 def _pid_alive(pid: object) -> bool:
     # One portable probe: on Windows the Unix answer would terminate the
     # process it was asked about (see process_control).
@@ -225,58 +253,83 @@ def start(
     if action is None or action.get("status") in {"expired", "canceled"}:
         if not url and action_id:
             raise ValueError("Unknown or inactive sign-in action. Open the original link again.")
-        source = urllib.parse.urlsplit(url)
-        if source.scheme not in {"https", "http"} or not source.hostname:
-            raise ValueError("A sign-in action needs an HTTP or HTTPS source URL")
         action = authflow.create_auth_action(url, purpose=purpose, reason="needs_user_action")
+    action["source_url"] = authflow.validate_auth_url(action.get("source_url") or url)
     action_id = str(action["action_id"])
     work = _session_dir(action_id)
     work.mkdir(parents=True, exist_ok=True)
 
-    state = read_state(action_id)
-    running = bool(state) and state.get("status") not in {"signed_in", "canceled", "failed"}
-    running = running and _pid_alive(state.get("pid"))
-    if running and bool(state.get("visible")) != visible:
-        pid = state.get("pid")
-        if not process_control.stop_process(pid) and _pid_alive(pid):
-            return {
-                "action_id": action_id,
-                "source_url": action.get("source_url"),
-                "status": "failed",
-                "reason": "The previous sign-in window is still running; close it before switching mode.",
-            }
-        running = False
-    captured = state.get("status") == "signed_in" and action.get("status") in {
-        "pending", "verifying", "ok",
-    }
-    if not running and not captured:
-        authflow.update_auth_action(action_id, status="pending", last_verification=None)
-        _write_state(action_id, {"status": "starting", "visible": visible, "updated_at": time.time()})
-        log = work / "session.log"
-        cmd = [
-            sys.executable,
-            "-m",
-            "envoy_cli.auth_session",
-            "--worker",
-            "--url",
-            str(action.get("source_url") or url),
-            "--action-id",
-            action_id,
-            "--out",
-            str(work),
-            "--timeout",
-            str(int(timeout_seconds)),
-        ]
-        cmd.append("--visible" if visible else "--headless")
-        with open(log, "ab") as handle:
-            subprocess.Popen(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=handle,
-                stderr=handle,
-                start_new_session=True,
-                env=_worker_env(),
+    # A second open can arrive before the first worker writes its PID. Keep the
+    # check and spawn in one per-action lock, then register the child immediately.
+    with _action_start_lock(action_id):
+        state = read_state(action_id)
+        running = bool(state) and state.get("status") not in {"signed_in", "canceled", "failed"}
+        running = running and _pid_alive(state.get("pid"))
+        if running and bool(state.get("visible")) != visible:
+            pid = state.get("pid")
+            if not process_control.stop_process(pid) and _pid_alive(pid):
+                return {
+                    "action_id": action_id,
+                    "source_url": action.get("source_url"),
+                    "status": "failed",
+                    "reason": "The previous sign-in window is still running; close it before switching mode.",
+                }
+            running = False
+        captured = state.get("status") == "signed_in" and action.get("status") in {
+            "pending", "verifying", "ok",
+        }
+        if not running and not captured:
+            authflow.update_auth_action(action_id, status="pending", last_verification=None)
+            attempt_id = secrets.token_hex(8)
+            _write_state(
+                action_id,
+                {
+                    "status": "starting",
+                    "visible": visible,
+                    "attempt_id": attempt_id,
+                    "updated_at": time.time(),
+                },
             )
+            log = work / "session.log"
+            cmd = [
+                sys.executable,
+                "-m",
+                "envoy_cli.auth_session",
+                "--worker",
+                "--url",
+                str(action.get("source_url") or url),
+                "--action-id",
+                action_id,
+                "--out",
+                str(work),
+                "--timeout",
+                str(int(timeout_seconds)),
+                "--attempt-id",
+                attempt_id,
+            ]
+            cmd.append("--visible" if visible else "--headless")
+            with open(log, "ab") as handle:
+                process = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=handle,
+                    stderr=handle,
+                    start_new_session=True,
+                    env=_worker_env(),
+                )
+            current = read_state(action_id)
+            if str(current.get("attempt_id") or "") == attempt_id:
+                _write_state(
+                    action_id,
+                    {
+                        **current,
+                        "status": current.get("status") or "starting",
+                        "pid": current.get("pid") or getattr(process, "pid", None),
+                        "visible": visible,
+                        "attempt_id": attempt_id,
+                        "updated_at": time.time(),
+                    },
+                )
 
     deadline = time.monotonic() + FIRST_SHOT_SECONDS
     screen_path = ""
@@ -387,6 +440,7 @@ def _worker(
     out_dir: Path,
     timeout_seconds: int,
     visible: bool,
+    attempt_id: str = "",
 ) -> int:
     from .browser import (
         browser_profile_dir,
@@ -398,13 +452,14 @@ def _worker(
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        _write_state(
+        _write_worker_state(
             action_id,
             {
                 "status": "failed",
                 "reason": "playwright_missing",
                 "updated_at": time.time(),
             },
+            attempt_id,
         )
         return 2
 
@@ -414,10 +469,17 @@ def _worker(
     shot.unlink(missing_ok=True)
     shot_tmp.unlink(missing_ok=True)
     (out_dir / "input.json").unlink(missing_ok=True)
-    _write_state(
+    if not _write_worker_state(
         action_id,
-        {"status": "starting", "pid": os.getpid(), "visible": visible, "updated_at": time.time()},
-    )
+        {
+            "status": "starting",
+            "pid": os.getpid(),
+            "visible": visible,
+            "updated_at": time.time(),
+        },
+        attempt_id,
+    ):
+        return 0
     signed_in = False
     risk_blocked = False
     status = "waiting"
@@ -445,7 +507,7 @@ def _worker(
                 try:
                     _t0, first_text, _c0 = _page_state(page)
                 except Exception:
-                    _t0, first_text = "", ""
+                    _t0, first_text, _c0 = "", "", ""
                 try:
                     first_url = page.url
                 except Exception:
@@ -467,7 +529,7 @@ def _worker(
                     try:
                         _t0, first_text, _c0 = _page_state(page)
                     except Exception:
-                        first_text = ""
+                        first_text, _c0 = "", ""
                     try:
                         first_url = page.url
                     except Exception:
@@ -478,14 +540,21 @@ def _worker(
                 # gate counts.
                 challenged = _looks_like_gate(_t0, first_text, first_url)
                 deadline = time.monotonic() + max(30, int(timeout_seconds))
+                first_poll = True
                 while time.monotonic() < deadline:
                     if not context.pages:
                         break
-                    _title, text, phase = _page_state(page)
-                    try:
-                        final_url = page.url
-                    except Exception:
-                        final_url = ""
+                    if first_poll:
+                        # Navigation already paid for this DOM read. Reuse it so
+                        # a slow body cannot consume the QR budget twice.
+                        _title, text, phase, final_url = _t0, first_text, _c0, first_url
+                        first_poll = False
+                    else:
+                        _title, text, phase = _page_state(page)
+                        try:
+                            final_url = page.url
+                        except Exception:
+                            final_url = ""
                     if not visible and phase == "waiting_for_scan":
                         try:
                             qr = page.locator(
@@ -501,7 +570,7 @@ def _worker(
                             shot.unlink(missing_ok=True)
                     else:
                         shot.unlink(missing_ok=True)
-                    _write_state(
+                    if not _write_worker_state(
                         action_id,
                         {
                             "status": "waiting",
@@ -513,7 +582,9 @@ def _worker(
                             "final_url": final_url,
                             "updated_at": time.time(),
                         },
-                    )
+                        attempt_id,
+                    ):
+                        break
                     if _risk_controlled(_title, text, final_url):
                         risk_blocked = True
                         break
@@ -551,7 +622,7 @@ def _worker(
     except TimeoutError as exc:
         # Another Envoy browser holds the profile. Failing fast is the honest
         # answer: two Chromium instances on one profile corrupt each other.
-        _write_state(
+        _write_worker_state(
             action_id,
             {
                 "status": "failed",
@@ -559,6 +630,7 @@ def _worker(
                 "reason_code": "profile_busy",
                 "updated_at": time.time(),
             },
+            attempt_id,
         )
         return 2
     except Exception as exc:  # pragma: no cover - depends on the local browser
@@ -572,7 +644,7 @@ def _worker(
             "profile is already in use",
             "singletonlock",
         ))
-        _write_state(
+        _write_worker_state(
             action_id,
             {
                 "status": "failed",
@@ -580,6 +652,7 @@ def _worker(
                 "reason_code": "profile_busy" if busy else "browser_launch_failed",
                 "updated_at": time.time(),
             },
+            attempt_id,
         )
         return 2 if busy else 1
     shot.unlink(missing_ok=True)
@@ -592,7 +665,7 @@ def _worker(
             authflow.mark_profile_session(host)
         except Exception:  # noqa: BLE001 - the record must still be written
             pass
-    _write_state(
+    _write_worker_state(
         action_id,
         {
             "status": status,
@@ -610,6 +683,7 @@ def _worker(
             ),
             "updated_at": time.time(),
         },
+        attempt_id,
     )
     return 0
 
@@ -623,6 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--action-id", default="")
     parser.add_argument("--out", default="")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
+    parser.add_argument("--attempt-id", default="")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--visible", action="store_true")
     group.add_argument("--headless", action="store_true")
@@ -635,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.out or _session_dir(args.action_id)),
         args.timeout,
         bool(args.visible),
+        args.attempt_id,
     )
 
 

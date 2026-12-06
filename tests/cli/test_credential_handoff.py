@@ -269,7 +269,7 @@ def test_a_read_uses_the_session_the_visible_window_stored(store, monkeypatch):
     )
     header = reader._credential_cookie_header("https://github.com/settings/profile")
     assert header == "user_session=abc"
-    assert seen == ["github.com"]
+    assert seen == ["https://github.com/settings/profile"]
 
 
 def test_the_sign_in_session_is_sent_with_the_handoff_switch_off(store, monkeypatch):
@@ -283,7 +283,7 @@ def test_the_sign_in_session_is_sent_with_the_handoff_switch_off(store, monkeypa
         reader._credential_cookie_header("https://github.com/settings/profile")
         == "user_session=abc"
     )
-    assert seen == ["github.com"]
+    assert seen == ["https://github.com/settings/profile"]
 
 
 def test_no_known_session_means_the_profile_is_never_opened(tmp_path, monkeypatch):

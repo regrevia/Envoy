@@ -16,7 +16,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunsplit
 
 ACTION_TTL_SECONDS = 24 * 3600
 STATUSES = (
@@ -128,6 +128,33 @@ def _host_of(url: str) -> str:
     return (urlparse(str(url or "")).hostname or "").lower()
 
 
+def redact_auth_url(value: str) -> str:
+    """Remove URL userinfo before an auth URL is persisted or returned."""
+
+    text = str(value or "")
+    parts = urlparse(text)
+    if not parts.username and not parts.password:
+        return text
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
+
+
+def validate_auth_url(value: str) -> str:
+    """Require a web URL without credentials embedded in its authority."""
+
+    text = str(value or "").strip()
+    parts = urlparse(text)
+    if parts.username or parts.password:
+        raise ValueError("A sign-in URL must not contain a username or password")
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError("A sign-in action needs an HTTP or HTTPS source URL")
+    return text
+
+
 def create_auth_action(
     source_url: str,
     *,
@@ -138,6 +165,7 @@ def create_auth_action(
 ) -> dict:
     """Record one pause. Reuse a live request for the same link and purpose."""
 
+    source_url = validate_auth_url(source_url)
     host = _host_of(source_url)
     for existing in list_auth_actions():
         if (
@@ -180,6 +208,15 @@ def load_auth_action(action_id: str) -> dict | None:
         return None
     if not isinstance(payload, dict):
         return None
+    source_url = redact_auth_url(str(payload.get("source_url") or ""))
+    if source_url != payload.get("source_url"):
+        # Older builds could persist userinfo. Scrub it on read so a legacy
+        # action cannot carry credentials into status output or worker argv.
+        payload["source_url"] = source_url
+        try:
+            _write(path, payload)
+        except OSError:
+            pass
     if payload.get("status") in {"pending", "verifying"} and float(
         payload.get("expires_at") or 0
     ) <= _now():

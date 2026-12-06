@@ -2,11 +2,38 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.67 - 2026-12-07
+
 ### 中文
+
+- 链接等价形式补齐：X 的 `mobile.x.com` / `mobile.twitter.com` 单条帖与 NPM
+  `registry.npmjs.org/<package>` 现在和桌面链接一样判为 `supported`；B 站 `av<ID>`
+  使用正确的 `aid` 公开元数据查询，`bili2233.cn` 与 `b23.tv` 短链都保留原 host 解析。
+  四种形式均完成真实匿名读取，支持矩阵、Skill、Hook 和 DSH verdict JSON 同步更新。
+
+- 登录交接去重并收紧凭据边界：同一 action 的并发 `open` 只启动一个 worker，`attempt_id`
+  阻止旧 worker 覆盖新状态；QR 首屏复用导航后的正文，合成慢页面首次截图从 10 秒提前到 5 秒。
+  Cookie 按 domain、path、Secure、expiry 过滤（保留浏览器 loopback 特例），派生 yt-dlp jar
+  采用 owner-only 原子写入，清除导入登录态时一并删除。URL userinfo 不再进入 action、
+  worker argv 或 MCP 回显，旧 action 读取时也会去敏。
 
 - 前端依赖 overrides 升级至 `cross-spawn 7.1.1` 与 `minimatch 11.0.10`，覆盖 Windows 命令注入和共享 matcher cache 两个 Dependabot 告警；`npm audit` 为 0。
 
 ### English
+
+- Completed equivalent link forms: single posts on `mobile.x.com` and `mobile.twitter.com`,
+  plus `registry.npmjs.org/<package>`, now have the same `supported` verdict as their desktop
+  forms. Bilibili `av<ID>` reads use the correct public `aid` query, and both `bili2233.cn`
+  and `b23.tv` resolve through the original share host. All four forms passed live anonymous
+  reads; the support matrix, Skill, hooks and generated DSH verdict JSON are synchronized.
+
+- Deduplicated sign-in handoffs and tightened credential boundaries: concurrent `open` calls
+  for one action start only one worker, while `attempt_id` prevents an old worker from replacing
+  a newer state. The first QR frame reuses the navigation body read, moving the synthetic slow-page
+  capture from 10 seconds to 5. Cookies now respect domain, path, Secure and expiry (with the
+  browser's loopback exception); derived yt-dlp jars use owner-only atomic writes and are removed
+  when imported sessions are cleared. URL userinfo no longer reaches actions, worker argv or MCP
+  responses, and it is scrubbed from legacy actions when read.
 
 - Updated the frontend overrides to `cross-spawn 7.1.1` and `minimatch 11.0.10`, resolving the Windows command-injection and shared-matcher-cache Dependabot alerts. `npm audit` reports zero vulnerabilities.
 

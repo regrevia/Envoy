@@ -10,9 +10,11 @@ so a share URL keeps the verdict of its share family.
 | Host / link | Verdict | What the host agent should do |
 | --- | --- | --- |
 | `youtube.com/watch`, `m.youtube.com/watch`, `youtu.be/<id>`, `youtube.com/live/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
+| `bilibili.com/video/BV…`, `/video/av<ID>`, `b23.tv`, `bili2233.cn` | `supported` | Call `envoy_read`. AV ids use the Bilibili `aid` query; both registered share hosts are resolved before the public metadata read. |
 | `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Short links resolve to the video when available. A page that explicitly says it is unavailable in your area is reported as a source restriction. |
 | `instagram.com/p/`, `/reel/`, `/tv/` | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
-| `x.com`, `twitter.com` single post (`/<user>/status/<id>`) | `supported` | Call `envoy_read`. The post text comes from X's own oEmbed endpoint, unauthenticated; a post that is not public reports `source_unavailable`. |
+| `x.com`, `twitter.com` single post (`/<user>/status/<id>`; including `mobile.x.com` / `mobile.twitter.com`) | `supported` | Call `envoy_read`. The post text comes from X's own oEmbed endpoint, unauthenticated; a post that is not public reports `source_unavailable`. |
+| `npmjs.com/package/`, `registry.npmjs.org/<package>` | `supported` | Call `envoy_read`. Both forms use the same public package metadata endpoint; the registry root and search pages are not package reads. |
 | `x.com`, `twitter.com` profile, list or search | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
 | `instagram.com/<user>/` profile page | `unknown` | Try `envoy_read` first, then fall back. |
 | `xiaohongshu.com`, `xhslink.com` | `unknown` | Try `envoy_read` first, then fall back. |
@@ -47,7 +49,7 @@ so a share URL keeps the verdict of its share family.
 | 京东商品 | `https://item.jd.com/<sku>.html`、`item.jd.hk` | `generic` | `platform_page` | 页面读取；`pc-frequent-pro` 403 页判为 `source_blocked` |
 | 京东店铺/收藏 | `https://mall.jd.com/…`、`https://favorites.jd.com/` | `generic` | `platform_page` | 店铺与收藏夹走 `envoy_discover` |
 
-上表之外的国内站点沿用各自的路由行：B 站（含 `b23.tv` / `bili2233.cn`）、知乎、公众号文章、微博、抖音、快手、视频号、小宇宙都判为 `supported`；小红书与 `xhslink` 短链刻意保持 `unknown`，因为它的落地页取决于重定向后的笔记是否公开。
+上表之外的国内站点沿用各自的路由行：B 站（BV 与 `av<ID>`，含 `b23.tv` / `bili2233.cn`）、知乎、公众号文章、微博、抖音、快手、视频号、小宇宙都判为 `supported`；小红书与 `xhslink` 短链刻意保持 `unknown`，因为它的落地页取决于重定向后的笔记是否公开。
 
 边界：
 

@@ -2755,7 +2755,9 @@ def _auth_payload(arguments: dict) -> dict:
         from .cookies import import_cookies
 
         payload.update(import_cookies(source, source_url=url))
-        payload["source_url"] = url
+        from . import authflow
+
+        payload["source_url"] = authflow.redact_auth_url(url)
         payload["use_local_store"] = True
         payload["result"] = "ready"
         payload["instruction"] = (

@@ -123,6 +123,11 @@ def test_npm_package_summary_and_readme(monkeypatch):
     versions_line = next(line for line in result["text"].splitlines() if line.startswith("versions:"))
     assert versions_line.count(",") == 9
 
+    registry = fallbacks.public_api_fallback("https://registry.npmjs.org/left-pad")
+    assert registry is not None
+    assert registry["backend"] == "npm"
+    assert "leftPad('x', 2)" in registry["text"]
+
 
 def test_npm_form_that_is_not_a_package_page(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
@@ -218,7 +223,7 @@ def test_an_unrelated_url_never_touches_the_network(monkeypatch):
 
     monkeypatch.setattr(fallbacks, "_client", _serve(handler))
     assert fallbacks.public_api_fallback("https://example.com/") is None
-    assert fallbacks.public_api_fallback("https://www.bilibili.com/video/av170001") is None
+    assert fallbacks.public_api_fallback("https://www.bilibili.com/video/av") is None
     assert fallbacks.public_api_fallback("https://book.douban.com/subject/1292052/") is None
     assert fallbacks.public_api_fallback("https://juejin.cn/post/abc") is None
     assert fallbacks.public_api_fallback("https://sspai.com/") is None
@@ -231,7 +236,7 @@ def test_bilibili_video_summary_and_pages(monkeypatch):
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.host, request.url.path))
-        if request.url.host == "b23.tv":
+        if request.url.host in {"b23.tv", "bili2233.cn"}:
             return httpx.Response(302, headers={"location": "https://www.bilibili.com/video/BV1GJ411x7h7"})
         return _json(
             {
@@ -269,6 +274,40 @@ def test_bilibili_video_summary_and_pages(monkeypatch):
     assert short is not None and short["url"] == "https://www.bilibili.com/video/BV1GJ411x7h7"
     assert ("b23.tv", "/abc123") in seen
 
+    alias = fallbacks.public_api_fallback("https://bili2233.cn/abc123")
+    assert alias is not None and alias["url"] == "https://www.bilibili.com/video/BV1GJ411x7h7"
+    assert ("bili2233.cn", "/abc123") in seen
+
+
+def test_bilibili_av_ids_and_share_aliases_use_the_aid_query(monkeypatch):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host in {"b23.tv", "bili2233.cn"}:
+            return httpx.Response(
+                302, headers={"location": "https://www.bilibili.com/video/av170001"}
+            )
+        assert request.url.host == "api.bilibili.com"
+        assert request.url.params["aid"] == "170001"
+        assert "bvid" not in request.url.params
+        return _json({"code": 0, "data": {"aid": 170001, "title": "AV video", "pages": []}})
+
+    monkeypatch.setattr(fallbacks, "_client", _serve(handler))
+    for url in (
+        "https://www.bilibili.com/video/av170001",
+        "https://m.bilibili.com/video/av170001",
+        "https://b23.tv/av170001",
+        "https://bili2233.cn/av170001",
+    ):
+        result = fallbacks.public_api_fallback(url)
+        assert result is not None, url
+        assert result["backend"] == "bilibili"
+        assert result["url"] == "https://www.bilibili.com/video/av170001"
+        assert result["title"] == "AV video"
+    assert seen.count("https://bili2233.cn/av170001") == 1
+    assert seen.count("https://b23.tv/av170001") == 1
+
 
 def test_bilibili_form_that_is_not_a_video_page(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
@@ -277,7 +316,7 @@ def test_bilibili_form_that_is_not_a_video_page(monkeypatch):
     monkeypatch.setattr(fallbacks, "_client", _serve(handler))
     assert fallbacks.public_api_fallback("https://www.bilibili.com/") is None
     assert fallbacks.public_api_fallback("https://space.bilibili.com/12345") is None
-    assert fallbacks.public_api_fallback("https://www.bilibili.com/video/av170001") is None
+    assert fallbacks.public_api_fallback("https://www.bilibili.com/video/BVbad") is None
 
 
 def test_bilibili_network_error_is_none(monkeypatch):

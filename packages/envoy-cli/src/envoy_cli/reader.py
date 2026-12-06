@@ -6344,7 +6344,7 @@ def _credential_cookie_header(url: str) -> str:
 
             host = (urlparse(url).hostname or "").lower()
             header = (
-                browser.profile_cookie_header(host)
+                browser.profile_cookie_header(url)
                 if authflow.profile_session_known(host)
                 else ""
             )
@@ -12866,7 +12866,7 @@ def _persisted_auth_action(source_url: str, purpose: str) -> dict:
         from . import authflow
 
         return authflow.create_auth_action(
-            str(source_url or ""),
+            _redact_url(str(source_url or "")),
             purpose=purpose,
             reason=f"{urlparse(str(source_url or '')).hostname or ''} needs a signed-in session",
         )

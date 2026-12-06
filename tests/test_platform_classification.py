@@ -66,6 +66,8 @@ UNCHANGED_CASES = [
     ("https://mp.weixin.qq.com/s/AbCdEfGhIjKlMn", "article_page"),
     ("https://www.youtube.com/watch?v=abc123", "video_page"),
     ("https://x.com/user/status/123", "platform_page"),
+    ("https://mobile.x.com/user/status/123", "platform_page"),
+    ("https://mobile.twitter.com/user/status/123", "platform_page"),
     ("https://example.org/article", "generic"),
 ]
 
@@ -116,6 +118,9 @@ VERDICT_CASES = [
     ("https://www.xiaoyuzhoufm.com/episode/650000000000000000000000", "supported"),
     ("https://mp.weixin.qq.com/s/AbCdEfGhIjKlMn", "supported"),
     ("https://x.com/user/status/123", "supported"),
+    ("https://mobile.x.com/user/status/123", "supported"),
+    ("https://mobile.twitter.com/user/status/123", "supported"),
+    ("https://registry.npmjs.org/left-pad", "supported"),
     ("https://zhuanlan.zhihu.com/p/123456789", "supported"),
     ("https://36kr.com/p/123456789", "supported"),
     ("https://github.com/org/repo", "supported"),

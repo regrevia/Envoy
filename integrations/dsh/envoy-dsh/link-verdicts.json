@@ -109,6 +109,7 @@
       "qbitai.com",
       "qiita.com",
       "raw.githubusercontent.com",
+      "registry.npmjs.org",
       "rfc-editor.org",
       "ruanyifeng.com",
       "runoob.com",
@@ -143,6 +144,8 @@
       "zhuanlan.zhihu.com"
     ],
     "x_hosts": [
+      "mobile.twitter.com",
+      "mobile.x.com",
       "twitter.com",
       "x.com"
     ]

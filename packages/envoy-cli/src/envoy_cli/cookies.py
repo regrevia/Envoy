@@ -19,6 +19,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -714,8 +715,59 @@ def load_imported_cookies() -> dict:
         return {}
 
 
+def cookie_matches_url(cookie: dict, url: str) -> bool:
+    """Match one cookie against the complete URL, not just its hostname.
+
+    Domain scoping stays unchanged. Path matching follows cookie path boundaries,
+    Secure cookies never travel over plain HTTP, and expired rows are ignored.
+    ``CookieImportError`` from an invalid/public-suffix domain is left to the
+    caller, which skips that row rather than widening its scope.
+    """
+
+    parts = urlparse(str(url or ""))
+    host = (parts.hostname or "").lower()
+    if not host or parts.scheme.lower() not in {"http", "https"}:
+        return False
+    domain = _scope_for(str(cookie.get("domain") or ""))
+    if not _matches_domain(host, [domain]):
+        return False
+    cookie_path = str(cookie.get("path") or "/")
+    if not cookie_path.startswith("/"):
+        cookie_path = "/" + cookie_path
+    request_path = parts.path or "/"
+    if not (
+        request_path == cookie_path
+        or (
+            request_path.startswith(cookie_path)
+            and (
+                cookie_path.endswith("/")
+                or request_path[len(cookie_path):].startswith("/")
+            )
+        )
+    ):
+        return False
+    if cookie.get("secure") and parts.scheme.lower() != "https":
+        # Secure cookies remain valid on a trustworthy loopback origin, matching
+        # Chromium's localhost exception without allowing plain remote HTTP.
+        try:
+            loopback = (
+                host == "localhost"
+                or host.endswith(".localhost")
+                or ipaddress.ip_address(host).is_loopback
+            )
+        except ValueError:
+            loopback = False
+        if not loopback:
+            return False
+    try:
+        expires = float(cookie.get("expires") or 0)
+    except (TypeError, ValueError):
+        expires = 0
+    return expires <= 0 or expires > time.time()
+
+
 def load_cookies_for(url: str) -> list[dict]:
-    """Cookies for one URL, filtered to its own domain."""
+    """Cookies for one URL, filtered by domain, path, Secure and expiry."""
 
     payload = load_imported_cookies()
     cookies = payload.get("cookies") or []
@@ -725,14 +777,46 @@ def load_cookies_for(url: str) -> list[dict]:
     selected = []
     for cookie in cookies:
         try:
-            domain = _scope_for(str(cookie.get("domain") or ""))
+            matches = cookie_matches_url(cookie, url)
         except CookieImportError:
             # A store written before scopes were validated can hold a public
             # suffix (or a bare junk value); never hand those out.
             continue
-        if _matches_domain(host, [domain]):
+        if matches:
             selected.append({key: value for key, value in cookie.items() if value not in ("", None)})
     return selected[:200]
+
+
+def _yt_dlp_jar_path(host: str) -> Path:
+    from .cache import envoy_home
+
+    return envoy_home() / "yt-dlp-cookies" / f"{host}.txt"
+
+
+def _remove_yt_dlp_jar(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _write_yt_dlp_jar(path: Path, lines: list[str]) -> str | None:
+    """Atomically replace a jar without following an attacker-placed symlink."""
+
+    temporary = ""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, temporary = tempfile.mkstemp(prefix=".jar-", dir=str(path.parent))
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+            handle.write("\n".join(lines) + "\n")
+        temporary_path = Path(temporary)
+        restrict_to_owner(temporary_path)
+        os.replace(temporary_path, path)
+    except OSError:
+        if temporary:
+            _remove_yt_dlp_jar(Path(temporary))
+        return None
+    return str(path)
 
 
 def yt_dlp_cookie_file(url: str) -> str | None:
@@ -752,6 +836,7 @@ def yt_dlp_cookie_file(url: str) -> str | None:
     host = (urlparse(str(url or "")).hostname or "").lower()
     if not host:
         return None
+    jar_path = _yt_dlp_jar_path(host)
     rows = list(load_cookies_for(url))
     # The in-chat sign-in writes into Envoy's own profile, not into the imported
     # store; the media legs never pass through that browser, so without this
@@ -769,6 +854,11 @@ def yt_dlp_cookie_file(url: str) -> str | None:
                 key = (str(item.get("domain") or ""), str(item.get("name") or ""))
                 if not item.get("name") or key in seen:
                     continue
+                try:
+                    if not cookie_matches_url(item, url):
+                        continue
+                except CookieImportError:
+                    continue
                 seen.add(key)
                 rows.append(
                     {
@@ -783,6 +873,7 @@ def yt_dlp_cookie_file(url: str) -> str | None:
         except Exception:  # noqa: BLE001 - a profile that will not open is no session
             pass
     if not rows:
+        _remove_yt_dlp_jar(jar_path)
         return None
     lines = ["# Netscape HTTP Cookie File"]
     for row in rows:
@@ -804,26 +895,39 @@ def yt_dlp_cookie_file(url: str) -> str | None:
             )
         )
     if len(lines) == 1:
+        _remove_yt_dlp_jar(jar_path)
         return None
-    from .cache import envoy_home
-
-    directory = envoy_home() / "yt-dlp-cookies"
-    try:
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path = directory / f"{host}.txt"
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
-        restrict_to_owner(path)
-    except OSError:
-        return None
-    return str(path)
+    return _write_yt_dlp_jar(jar_path, lines)
 
 
 def clear_imported_cookies() -> bool:
+    """Remove imported rows and every derived plaintext yt-dlp jar."""
+
+    removed = False
     path = cookie_store_path()
-    if not path.is_file():
-        return False
-    path.unlink()
-    return True
+    if path.is_file():
+        path.unlink()
+        removed = True
+    from .cache import envoy_home
+
+    directory = envoy_home() / "yt-dlp-cookies"
+    if directory.is_symlink():
+        # Clearing credentials must never follow a redirected directory.
+        directory.unlink()
+        jars = []
+        removed = True
+    else:
+        try:
+            jars = list(directory.glob("*.txt"))
+        except OSError:
+            jars = []
+    for jar in jars:
+        try:
+            jar.unlink()
+            removed = True
+        except OSError:
+            pass
+    return removed
 
 
 def cookies_status() -> dict:
