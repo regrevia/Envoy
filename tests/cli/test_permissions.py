@@ -68,6 +68,7 @@ def test_windows_removes_existing_non_owner_grants(monkeypatch, tmp_path):
     permissions.restrict_to_owner(path)
 
     removal = next(command for command in emitted if "/remove:g" in command)
+    assert removal.index("/inheritance:r") < removal.index("/remove:g")
     assert "BUILTIN\\Users" in removal
     assert "DESKTOP-ABC\\runner" not in removal
     grant = next(command for command in emitted if "/grant:r" in command)

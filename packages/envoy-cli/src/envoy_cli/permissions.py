@@ -122,7 +122,7 @@ def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
             # Replace inherited/default access rather than merely appending the
             # owner: existing ACEs otherwise keep the file readable to others.
             _system_run(
-                ["icacls", str(path), "/remove:g", *unwanted],
+                ["icacls", str(path), "/inheritance:r", "/remove:g", *unwanted],
                 capture_output=True,
                 text=True,
                 timeout=30,
