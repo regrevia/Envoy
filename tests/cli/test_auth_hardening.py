@@ -368,3 +368,10 @@ def test_session_state_log_and_qr_files_are_owner_only(monkeypatch, tmp_path):
     assert permissions.is_owner_only(Path(result["log_path"]))
     assert permissions.is_owner_only(auth_session._session_dir(action["action_id"]))
     assert permissions.is_owner_only(authflow.actions_dir())
+
+
+def test_permission_calls_do_not_use_a_browser_popen_mock(monkeypatch):
+    sentinel = object()
+    monkeypatch.setattr(permissions, "_REAL_RUN", lambda *args, **kwargs: sentinel)
+    monkeypatch.setattr(permissions.subprocess, "Popen", lambda *args, **kwargs: None)
+    assert permissions._system_run(["whoami"]) is sentinel

@@ -14,14 +14,25 @@ import stat
 import subprocess
 from pathlib import Path
 
+_REAL_POPEN = subprocess.Popen
+_REAL_RUN = subprocess.run
+
 
 def _running_on_windows() -> bool:
     return os.name == "nt"
 
 
+def _system_run(*args, **kwargs):
+    """Keep browser-process mocks out of OS identity and ACL operations."""
+
+    if subprocess.Popen is not _REAL_POPEN:
+        return _REAL_RUN(*args, **kwargs)
+    return subprocess.run(*args, **kwargs)
+
+
 def _run_capture(command: list[str]) -> str:
     try:
-        result = subprocess.run(
+        result = _system_run(
             command,
             capture_output=True,
             text=True,
@@ -74,7 +85,7 @@ def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
         if not sid:
             return
         try:
-            subprocess.run(
+            _system_run(
                 ["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid}:F"],
                 capture_output=True,
                 text=True,
