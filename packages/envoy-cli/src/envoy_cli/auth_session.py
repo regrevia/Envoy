@@ -207,6 +207,8 @@ def _write_state(action_id: str, payload: dict) -> None:
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
     restrict_to_owner(tmp)
     os.replace(tmp, path)
+    # Windows may apply the destination directory's inherited ACL on replace.
+    restrict_to_owner(path)
 
 
 def _action_start_lock(action_id: str):
@@ -601,6 +603,7 @@ def _worker(
                                 qr.screenshot(path=str(shot_tmp), timeout=1500)
                                 restrict_to_owner(shot_tmp)
                                 os.replace(shot_tmp, shot)
+                                restrict_to_owner(shot)
                             else:
                                 shot.unlink(missing_ok=True)
                         except Exception:
