@@ -41,10 +41,12 @@ def test_windows_uses_an_acl_instead_of_posix_mode_bits(monkeypatch, tmp_path):
     permissions.restrict_to_owner(path)
 
     assert emitted
-    command = next(command for command in emitted if "/grant:r" in command)
-    assert command[0] == "icacls"
-    assert "/inheritance:r" in command
-    assert "*S-1-5-21-1-2-3-1001:F" in command
+    command = emitted[0]
+    assert command[0] == "powershell"
+    script = next(value for value in command if "SetAccessRuleProtection" in value)
+    assert "RemoveAccessRule" in script
+    assert "SetAccessRule" in script
+    assert "S-1-5-21-1-2-3-1001" in command
 
 
 def test_windows_removes_existing_non_owner_grants(monkeypatch, tmp_path):
@@ -67,12 +69,12 @@ def test_windows_removes_existing_non_owner_grants(monkeypatch, tmp_path):
     monkeypatch.setattr(permissions.subprocess, "run", run)
     permissions.restrict_to_owner(path)
 
-    removal = next(command for command in emitted if "/remove:g" in command)
-    assert removal.index("/inheritance:r") < removal.index("/remove:g")
-    assert "BUILTIN\\Users" in removal
-    assert "DESKTOP-ABC\\runner" not in removal
-    grant = next(command for command in emitted if "/grant:r" in command)
-    assert f"*{sid}:F" in grant
+    command = emitted[0]
+    assert command[0] == "powershell"
+    script = next(value for value in command if "SetAccessRuleProtection" in value)
+    assert "RemoveAccessRule" in script
+    assert "SetAccessRule" in script
+    assert sid in command
 
 
 def test_windows_acl_reader_accepts_only_the_running_account(monkeypatch, tmp_path):

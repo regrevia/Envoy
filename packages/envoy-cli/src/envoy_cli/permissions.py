@@ -101,6 +101,23 @@ def _account_of(principal: str) -> str:
     return principal.strip().rstrip(":").lower().split("\\")[-1]
 
 
+_WINDOWS_OWNER_ACL_SCRIPT = (
+    "$path=$args[0];$sid=$args[1];$directory=$args[2] -eq '1';"
+    "$acl=Get-Acl -LiteralPath $path;"
+    "$acl.SetAccessRuleProtection($true,$false);"
+    "$acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null };"
+    "$inherit=[System.Security.AccessControl.InheritanceFlags]::None;"
+    "if ($directory) { $inherit='ContainerInherit,ObjectInherit' };"
+    "$rule=New-Object System.Security.AccessControl.FileSystemAccessRule("
+    "[System.Security.Principal.SecurityIdentifier]::new($sid),"
+    "[System.Security.AccessControl.FileSystemRights]::FullControl,$inherit,"
+    "[System.Security.AccessControl.PropagationFlags]::None,"
+    "[System.Security.AccessControl.AccessControlType]::Allow);"
+    "$acl.SetAccessRule($rule);"
+    "Set-Acl -LiteralPath $path -AclObject $acl"
+)
+
+
 def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
     """Make ``path`` readable only by the account that runs Envoy.
 
@@ -112,25 +129,13 @@ def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
         sid = _owner_sid()
         if not sid:
             return
-        account = _account_of(_owner_name() or "")
-        allowed = {account, str(sid).lower(), *_SYSTEM_ACCOUNTS}
-        unwanted = [
-            raw for raw, normalized in _acl_entries(_run_capture(["icacls", str(path)]))
-            if normalized not in allowed
-        ]
-        if unwanted:
-            # Replace inherited/default access rather than merely appending the
-            # owner: existing ACEs otherwise keep the file readable to others.
-            _system_run(
-                ["icacls", str(path), "/inheritance:r", "/remove:g", *unwanted],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
         try:
             _system_run(
-                ["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid}:F"],
+                [
+                    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    _WINDOWS_OWNER_ACL_SCRIPT,
+                    str(path), sid, "1" if directory else "0",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=30,
