@@ -41,10 +41,37 @@ def test_windows_uses_an_acl_instead_of_posix_mode_bits(monkeypatch, tmp_path):
     permissions.restrict_to_owner(path)
 
     assert emitted
-    command = emitted[0]
+    command = next(command for command in emitted if "/grant:r" in command)
     assert command[0] == "icacls"
     assert "/inheritance:r" in command
     assert "*S-1-5-21-1-2-3-1001:F" in command
+
+
+def test_windows_removes_existing_non_owner_grants(monkeypatch, tmp_path):
+    sid = "S-1-5-21-1-2-3-1001"
+    emitted = []
+    monkeypatch.setattr(permissions, "_running_on_windows", lambda: True)
+    monkeypatch.setattr(permissions, "_owner_sid", lambda: sid)
+    monkeypatch.setattr(permissions, "_owner_name", lambda: "DESKTOP-ABC\\runner")
+    path = tmp_path / "config.json"
+    path.write_text("{}", encoding="utf-8")
+
+    def run(command, **kwargs):
+        emitted.append(command)
+        listing = (
+            f"{path} DESKTOP-ABC\\runner:(F)\n"
+            "                    BUILTIN\\Users:(RX)\n"
+        ) if command[:2] == ["icacls", str(path)] and len(command) == 2 else ""
+        return subprocess.CompletedProcess(command, 0, stdout=listing, stderr="")
+
+    monkeypatch.setattr(permissions.subprocess, "run", run)
+    permissions.restrict_to_owner(path)
+
+    removal = next(command for command in emitted if "/remove:g" in command)
+    assert "BUILTIN\\Users" in removal
+    assert "DESKTOP-ABC\\runner" not in removal
+    grant = next(command for command in emitted if "/grant:r" in command)
+    assert f"*{sid}:F" in grant
 
 
 def test_windows_acl_reader_accepts_only_the_running_account(monkeypatch, tmp_path):

@@ -21,6 +21,21 @@ def _running_on_windows() -> bool:
     return os.name == "nt"
 
 
+def _acl_entries(output: str) -> list[tuple[str, str]]:
+    """Return raw and normalized principals from an icacls listing."""
+
+    entries = []
+    for line in output.splitlines():
+        if "(" not in line or "Successfully processed" in line:
+            continue
+        head = line[: line.index("(")].rstrip(": ").split()
+        if not head:
+            continue
+        raw = head[-1]
+        entries.append((raw, _account_of(raw)))
+    return entries
+
+
 def _system_run(*args, **kwargs):
     """Keep browser-process mocks out of OS identity and ACL operations."""
 
@@ -97,6 +112,22 @@ def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
         sid = _owner_sid()
         if not sid:
             return
+        account = _account_of(_owner_name() or "")
+        allowed = {account, str(sid).lower(), *_SYSTEM_ACCOUNTS}
+        unwanted = [
+            raw for raw, normalized in _acl_entries(_run_capture(["icacls", str(path)]))
+            if normalized not in allowed
+        ]
+        if unwanted:
+            # Replace inherited/default access rather than merely appending the
+            # owner: existing ACEs otherwise keep the file readable to others.
+            _system_run(
+                ["icacls", str(path), "/remove:g", *unwanted],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
         try:
             _system_run(
                 ["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid}:F"],
