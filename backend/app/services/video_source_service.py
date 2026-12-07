@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import glob
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -10,7 +11,7 @@ import sys
 import time
 import httpx
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse, urlunparse
+from urllib.parse import parse_qs, urlparse, urlsplit, urlunparse, urlunsplit
 
 class VideoSourceError(RuntimeError):
     pass
@@ -34,7 +35,7 @@ def download_browser_session_video(session_id: str, source_url: str, output_dir:
     return browser_session_manager.download_media(session_id, source_url, str(output_dir))
 
 PLATFORM_HOSTS = {
-    "youtube": {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"},
+    "youtube": {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com"},
     "bilibili": {"bilibili.com", "www.bilibili.com", "space.bilibili.com", "b23.tv"},
     "douyin": {"douyin.com", "www.douyin.com", "iesdouyin.com", "v.douyin.com"},
     "vimeo": {"vimeo.com", "www.vimeo.com"},
@@ -171,7 +172,39 @@ def _clean_ytdlp_error(message: str) -> str:
         if "could not find" in lowered and "cookies database" in lowered:
             continue
         cleaned.append(line)
-    return "\n".join(cleaned).strip()
+    return _redact_source_error("\n".join(cleaned).strip())
+
+
+def _redact_source_error(message: str) -> str:
+    """Remove cookies, session values and signed URL queries from errors."""
+
+    text = re.sub(
+        r"(?i)\b(cookie\s*:\s*)[^\r\n]+", r"\1[REDACTED]", str(message or "")
+    )
+    text = re.sub(
+        r"(?i)\b((?:sessionid|session|sid|token|access_token|password|secret)=)[^\s;,&]+",
+        r"\1[REDACTED]",
+        text,
+    )
+
+    def safe_url(match: re.Match) -> str:
+        value = match.group(0)
+        try:
+            parts = urlsplit(value)
+            host = parts.hostname or ""
+            if ":" in host:
+                host = f"[{host}]"
+            try:
+                port = parts.port
+            except ValueError:
+                port = None
+            if port is not None:
+                host = f"{host}:{port}"
+            return urlunsplit((parts.scheme, host, parts.path, "", ""))
+        except (TypeError, ValueError):
+            return "[REDACTED_URL]"
+
+    return re.sub(r"https?://[^\s'\"<>]+", safe_url, text)
 
 
 def _combined_source_errors(errors: list[str], fallback: str) -> str:
@@ -441,7 +474,7 @@ def _source_kind_for_path(platform: str, host: str, path: str) -> str:
         return "video"
 
     video_markers = {
-        "youtube": ("/watch", "/shorts/", "/live/"),
+        "youtube": ("/watch", "/shorts/", "/live/", "/embed/"),
         "bilibili": ("/video/", "/bangumi/play/"),
         "douyin": ("/video/",),
         "vimeo": (),
@@ -507,19 +540,38 @@ def classify_video_source(source_url: str) -> dict:
     }
 
 
+@contextmanager
+def _temporary_auth_args(auth: dict | None):
+    normalized = normalize_video_auth(auth)
+    if normalized.get("mode") != "browser_session":
+        yield _auth_args(normalized)
+        return
+    jar = export_browser_session_cookies(normalized["session_id"])
+    try:
+        yield ["--cookies", jar]
+    finally:
+        # The session manager also tracks this path, but the download is the
+        # last consumer that needs the plaintext jar on disk.
+        try:
+            Path(jar).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _run_ytdlp(
     args: list[str],
     auth: dict | None = None,
     timeout: int = 3600,
 ) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(
-            [*_ytdlp_command(), "--ignore-config", *_auth_args(auth), *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        with _temporary_auth_args(auth) as auth_args:
+            return subprocess.run(
+                [*_ytdlp_command(), "--ignore-config", *auth_args, *args],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
     except FileNotFoundError as exc:
         raise VideoSourceError("yt-dlp executable not found; install yt-dlp and retry") from exc
     except subprocess.CalledProcessError as exc:
@@ -549,7 +601,9 @@ def download_video(source_url: str, output_dir: str | Path, auth: dict | None = 
             try:
                 info = json.loads(info_result.stdout)
             except (TypeError, json.JSONDecodeError) as exc:
-                raise VideoSourceError(f"yt-dlp returned invalid metadata JSON: {info_result.stdout}") from exc
+                raise VideoSourceError(
+                    f"yt-dlp returned invalid metadata JSON: {_clean_ytdlp_error(info_result.stdout)[:1000]}"
+                ) from exc
 
             video_id = re.sub(r"[^A-Za-z0-9._-]+", "_", str(info.get("id") or "video")).strip("._") or "video"
             output_template = str(root / f"{video_id}.%(ext)s")
@@ -584,7 +638,7 @@ def download_video(source_url: str, output_dir: str | Path, auth: dict | None = 
                     break
                 if tier_index == len(tiers) - 1:
                     raise VideoSourceError(
-                        f"yt-dlp completed without a downloaded file; stdout: {download_result.stdout.strip()}"
+                        f"yt-dlp completed without a downloaded file; stdout: {_clean_ytdlp_error(download_result.stdout)[:1000]}"
                     )
                 tier_error = VideoSourceError(
                     f"quality tier {tier_index + 1} produced no usable file"

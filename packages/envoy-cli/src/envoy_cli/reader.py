@@ -270,8 +270,16 @@ SENSITIVE_QUERY_KEYS = {
     "api_key",
     "auth",
     "authorization",
+    "code",
     "cookie",
+    "email",
+    "login",
+    "passwd",
     "password",
+    "phone",
+    "pwd",
+    "user",
+    "username",
     "secret",
     "session",
     "signature",
@@ -943,6 +951,10 @@ def share_export_url(url: str) -> str:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     if host in {"drive.google.com", "docs.google.com"}:
+        if host == "drive.google.com" and parsed.path == "/open":
+            file_id = dict(parse_qsl(parsed.query, keep_blank_values=True)).get("id", "").strip()
+            if file_id:
+                return f"https://drive.google.com/uc?export=download&id={file_id}"
         segments = [part for part in parsed.path.split("/") if part]
         if len(segments) >= 3 and segments[1] == "d":
             kind, file_id = segments[0], segments[2]

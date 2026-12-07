@@ -4,7 +4,8 @@
     "douyin_live": "^/live(?:/|$)",
     "douyin_note": "^/note/",
     "douyin_video": "^/(?:video|share/video)/\\d+",
-    "x_status": "^/[A-Za-z0-9_]{1,15}/status(?:es)?/\\d+"
+    "x_status": "^/[A-Za-z0-9_]{1,15}/status(?:es)?/\\d+",
+    "youtube_embed": "^/embed/[^/?#]+"
   },
   "supported": {
     "douyin_hosts": [
@@ -94,6 +95,7 @@
       "meta.discourse.org",
       "movie.douban.com",
       "mp.weixin.qq.com",
+      "music.youtube.com",
       "news.ycombinator.com",
       "notion.so",
       "npmjs.com",
@@ -148,6 +150,10 @@
       "mobile.x.com",
       "twitter.com",
       "x.com"
+    ],
+    "youtube_nocookie_hosts": [
+      "www.youtube-nocookie.com",
+      "youtube-nocookie.com"
     ]
   },
   "unsupported": {

@@ -2,12 +2,12 @@
 
 ## 支持版本 / Supported versions
 
-安全修复以最新发布版本为准。当前支持 **0.1.67**；请先升级到最新 release，
+安全修复以最新发布版本为准。当前支持 **0.1.68**；请先升级到最新 release，
 再确认问题是否仍然存在。历史版本、个人 fork、`dev` 分支和未发布修改不保证
 获得回补。
 
 Security fixes target the latest release. The currently supported version is
-**0.1.67**. Older releases, personal forks, the `dev` branch, and unpublished
+**0.1.68**. Older releases, personal forks, the `dev` branch, and unpublished
 modifications are not guaranteed to receive backports.
 
 ## 私密报告 / Report privately
@@ -36,7 +36,8 @@ cookie jar, password, access token, private key, SMS code, or private source URL
 
 - 把 A 域名、路径或 HTTPS 来源的会话发送到不匹配的 B 来源；
 - 未经用户明确操作读取其他浏览器 cookie，或关闭登录校验后伪称已登录；
-- 在参数、状态文件、日志、MCP 响应或 release 中泄露 userinfo 与凭据；
+- 在参数、状态文件、日志、MCP 响应、登录回跳 `final_url`、页面截图或 release 中泄露 userinfo、OAuth code 与凭据；
+- 将整份浏览器 Cookie 发给不匹配的媒体分片或跳转主机，或让 ffmpeg argv、任务错误携带认证头；
 - 非 owner 可读取的凭据文件、会跟随 symlink 覆盖其他文件的凭据写入；
 - 旧登录 worker 覆盖新 attempt、取消状态或验证结果；
 - 发布清单、wheel、Skill、插件包与 `SHA256SUMS` 不一致。

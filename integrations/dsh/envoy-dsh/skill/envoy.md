@@ -305,8 +305,12 @@ After the user finishes, call `action: "status"`. Continue with `mcp__envoy__env
 when the status is `verified`. If verification fails, report the reason and
 keep the items paused. `action: "cancel"` closes the sign-in browser.
 Repeated `open` calls for one action reuse its active worker instead of starting
-another browser. A URL containing a username or password is rejected; credentials
-must never be embedded in the link.
+another browser. Remote sign-in links are upgraded to HTTPS before any navigation.
+A URL containing a username, password, or credential-bearing query parameter is
+rejected; credentials must never be embedded in the link. OAuth codes, tokens and
+fragments in callback URLs are redacted before storage or return. Credential and
+account-picker pages return a sign-in action without body text or a full-page
+screenshot; only the site's cropped QR element may be shown.
 
 A page read with `scope.include_visual: true` also returns one picture of the page
 as it rendered (`transform.derived: "page_screenshot"`, `image/png`), and the text
@@ -319,7 +323,8 @@ as its own `screenshot` coverage item and never as an `images` one, so it cannot
 pass for the images a read failed to deliver.
 The session stays in Envoy's separate local browser profile on the machine.
 Turning the switch off stops Envoy from using that session; it does not delete
-it — `envoy auth clear` (optionally `--host <site>`) removes the stored state.
+it — `envoy auth clear` (optionally `--host <site>`) removes the stored state and
+revokes profile-session reuse in other running MCP processes as well.
 
 Importing an existing browser session is opt-in. When the user chooses to
 reuse a local browser session for the target site and has enabled
@@ -400,8 +405,10 @@ or recommendation videos never enter video ASR as evidence for the note.
 
 ## Common Video Links
 
-Send YouTube, Bilibili, Douyin, TikTok, Kuaishou, Weibo, and Vimeo single-video
-links through `mcp__envoy__envoy_read`. It reads them today, with the caveats below. Bilibili
+Send YouTube (including `music.youtube.com/watch` and `youtube-nocookie.com/embed/<id>`),
+Bilibili, Douyin, TikTok,
+Kuaishou, Weibo, and Vimeo single-video links through `mcp__envoy__envoy_read`. It reads
+them today, with the caveats below. Bilibili
 `av<ID>` links use the public `aid` metadata query; `b23.tv` and `bili2233.cn`
 share aliases are both resolved before that read.
 

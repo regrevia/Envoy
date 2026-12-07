@@ -9,6 +9,7 @@ holds a site, a URL, a status and the verification outcome.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -16,7 +17,9 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse, urlunsplit
+from urllib.parse import parse_qsl, urlparse, urlunsplit
+
+from .permissions import restrict_to_owner
 
 ACTION_TTL_SECONDS = 24 * 3600
 STATUSES = (
@@ -42,6 +45,7 @@ def auth_root() -> Path:
 def actions_dir() -> Path:
     path = auth_root() / "actions"
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    restrict_to_owner(path, directory=True)
     return path
 
 
@@ -86,6 +90,35 @@ def mark_profile_session(host: str) -> None:
         _write(profile_session_path(), {"hosts": stored})
     except OSError:
         pass
+
+
+def clear_profile_sessions(host: str | None = None) -> int:
+    """Invalidate profile-cookie reuse immediately, including in other processes."""
+
+    stored = _profile_session_hosts()
+    target = session_cookie_host(host or "")
+    kept = stored
+    if target:
+        kept = {
+            name: stamp for name, stamp in stored.items()
+            if not (
+                name == target
+                or name.endswith("." + target)
+                or target.endswith("." + name)
+            )
+        }
+    removed = len(stored) - len(kept)
+    path = profile_session_path()
+    try:
+        if not target or not kept:
+            path.unlink(missing_ok=True)
+            if not target:
+                removed = len(stored)
+        elif removed:
+            _write(path, {"hosts": kept})
+    except OSError:
+        return 0
+    return removed
 
 
 def profile_session_known(host: str) -> bool:
@@ -143,8 +176,16 @@ def redact_auth_url(value: str) -> str:
     return urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
 
 
+def redact_auth_result_url(value: str) -> str:
+    """Redact OAuth codes, tokens and fragments from a display-only auth URL."""
+
+    from .reader import _redact_url
+
+    return _redact_url(redact_auth_url(value))
+
+
 def validate_auth_url(value: str) -> str:
-    """Require a web URL without credentials embedded in its authority."""
+    """Require a credential-free URL and upgrade remote HTTP to HTTPS."""
 
     text = str(value or "").strip()
     parts = urlparse(text)
@@ -152,6 +193,22 @@ def validate_auth_url(value: str) -> str:
         raise ValueError("A sign-in URL must not contain a username or password")
     if parts.scheme not in {"http", "https"} or not parts.hostname:
         raise ValueError("A sign-in action needs an HTTP or HTTPS source URL")
+    from .reader import _is_sensitive_query_key
+
+    for key, _value in parse_qsl(parts.query, keep_blank_values=True):
+        if _is_sensitive_query_key(key):
+            raise ValueError("A sign-in URL must not contain credentials or OAuth codes in its query")
+    host = (parts.hostname or "").lower()
+    try:
+        loopback = (
+            host == "localhost"
+            or host.endswith(".localhost")
+            or ipaddress.ip_address(host).is_loopback
+        )
+    except ValueError:
+        loopback = False
+    if parts.scheme == "http" and not loopback:
+        return urlunsplit(("https", parts.netloc, parts.path, parts.query, parts.fragment))
     return text
 
 
@@ -208,7 +265,7 @@ def load_auth_action(action_id: str) -> dict | None:
         return None
     if not isinstance(payload, dict):
         return None
-    source_url = redact_auth_url(str(payload.get("source_url") or ""))
+    source_url = redact_auth_result_url(str(payload.get("source_url") or ""))
     if source_url != payload.get("source_url"):
         # Older builds could persist userinfo. Scrub it on read so a legacy
         # action cannot carry credentials into status output or worker argv.

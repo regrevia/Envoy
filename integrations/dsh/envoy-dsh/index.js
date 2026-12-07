@@ -453,6 +453,9 @@ export function readSupportVerdict(url) {
       ? 'supported'
       : 'unknown'
   }
+  if ((supported.youtube_nocookie_hosts || []).includes(host)) {
+    return matchesPath(tables.patterns.youtube_embed, path) ? 'supported' : 'unknown'
+  }
   if (
     supported.hosts.includes(host) ||
     supported.host_suffixes.some((suffix) => host.endsWith(suffix))

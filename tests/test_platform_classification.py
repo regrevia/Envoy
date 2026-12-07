@@ -65,6 +65,7 @@ UNCHANGED_CASES = [
     ("https://www.bilibili.com/video/BV1GJ411x7h7", "video_page"),
     ("https://mp.weixin.qq.com/s/AbCdEfGhIjKlMn", "article_page"),
     ("https://www.youtube.com/watch?v=abc123", "video_page"),
+    ("https://music.youtube.com/watch?v=abc123", "video_page"),
     ("https://x.com/user/status/123", "platform_page"),
     ("https://mobile.x.com/user/status/123", "platform_page"),
     ("https://mobile.twitter.com/user/status/123", "platform_page"),
@@ -130,6 +131,7 @@ VERDICT_CASES = [
     ("https://arxiv.org/abs/2401.00001", "supported"),
     ("https://example.org/paper.pdf", "supported"),
     ("https://example.org/audio.mp3", "supported"),
+    ("https://music.youtube.com/watch?v=abc123", "supported"),
     ("https://feeds.example.org/podcast/feed.xml", "supported"),
     # Unsupported: anonymous login walls, no public read.
     ("https://www.instagram.com/p/Cabc123/", "unsupported"),
@@ -215,6 +217,7 @@ VERDICT_CASES = [
     ("https://commons.wikimedia.org/wiki/Main_Page", "supported"),
     ("https://www.amazon.com/dp/B000000000", "unknown"),
     ("https://www.douyin.com/user/MS4wLjABAAAA", "unknown"),
+    ("https://www.youtube-nocookie.com/watch?v=jNQXAC9IVRw", "unknown"),
     ("https://example.org/article", "unknown"),
     ("", "unknown"),
 ]
@@ -234,6 +237,7 @@ def test_verdict_is_offline_and_stable() -> None:
 @pytest.mark.parametrize("url", [
     "https://m.youtube.com/watch?v=iG9CE55wbtY",
     "https://www.youtube.com/live/iG9CE55wbtY",
+    "https://www.youtube-nocookie.com/embed/jNQXAC9IVRw",
 ])
 def test_youtube_mobile_and_shared_live_items_use_video_routing(url):
     assert classify_public_url(url) == "video_page"

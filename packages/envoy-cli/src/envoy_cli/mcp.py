@@ -754,7 +754,9 @@ TOOLS = [
             "show the site's QR code to the user if available. Call 'status' after "
             "sign-in to verify the original link, or 'cancel' to close the window. "
             "Use 'import' only when the user chose to reuse their local browser "
-            "session for this site and enabled credential handoff."
+            "session for this site and enabled credential handoff. Never ask for or "
+            "accept a username, password, OAuth code, or SMS code in tool arguments; "
+            "the model cannot see what the user types into the site."
         ),
         "inputSchema": AUTH_SCHEMA,
     },
@@ -2568,17 +2570,31 @@ def _knowledge_payload(arguments: dict) -> dict:
     return {"tool": "envoy_knowledge", "action": action, "unit": unit}
 
 
+def _secret_handling(result: dict) -> dict:
+    """Declare the credential boundary in a form hosts can assert."""
+
+    visible = result.get("browser") == "visible"
+    return {
+        "input_mode": "direct_to_site" if visible else "site_qr",
+        "origin": str(result.get("host") or ""),
+        "credentials_visible_to_agent": False,
+        "session_store": "local_envoy_profile_owner_only",
+    }
+
+
 def _waiting_instruction(result: dict) -> str:
     if result.get("browser") == "visible":
         return (
-            "Ask the user to finish sign-in directly in the site's browser window, "
-            "then call envoy_auth {action:'status', action_id}."
+            "Ask the user to confirm the site origin and finish sign-in directly in "
+            "the site's browser window, then call envoy_auth {action:'status', action_id}. "
+            "Never ask for or relay a username, password, OAuth code, or SMS code in chat."
         )
     return (
         "If picture_markdown is available, show the site's QR code to the user "
         "and call envoy_auth {action:'status', action_id} after they scan it. "
         "For password or SMS code entry, reopen the same action_id with visible:true "
-        "so the user can type directly into the site."
+        "so the user can type directly into the site. Never ask for or relay those "
+        "secrets, or an OAuth code, in chat."
     )
 
 
@@ -2622,8 +2638,34 @@ def _auth_payload(arguments: dict) -> dict:
     action = str(arguments.get("action") or "").strip()
     action_id = str(arguments.get("action_id") or "").strip()
     url = str(arguments.get("url") or "").strip()
-    timeout_seconds = int(arguments.get("timeout_seconds") or 300)
     payload: dict = {"tool": "envoy_auth", "action": action}
+    if action == "submit":
+        # Legacy callers may still send a secret. Return before parsing any
+        # other field, and never reflect those values in text or errors.
+        payload.update({
+            "result": "blocked",
+            "instruction": "Use the site's visible browser window to enter credentials; never send them in chat.",
+        })
+        return payload
+    unknown = set(arguments) - set(AUTH_SCHEMA["properties"])
+    if unknown:
+        payload.update({
+            "result": "blocked",
+            "error": {"code": "invalid_request", "message": "Unsupported auth parameter"},
+            "instruction": "Use only documented auth parameters; enter secrets only in the site's browser.",
+        })
+        return payload
+    try:
+        timeout_seconds = int(arguments.get("timeout_seconds") or 300)
+    except (TypeError, ValueError):
+        timeout_seconds = 0
+    if not 30 <= timeout_seconds <= 900:
+        payload.update({
+            "result": "blocked",
+            "error": {"code": "invalid_timeout", "message": "timeout_seconds must be an integer from 30 to 900"},
+            "instruction": "Retry with a valid timeout; do not put credentials in any parameter.",
+        })
+        return payload
     from . import features
 
     sign_in_enabled = features.sign_in_enabled()
@@ -2667,6 +2709,8 @@ def _auth_payload(arguments: dict) -> dict:
             visible=arguments.get("visible", True),
         )
         payload.update(result)
+        payload.pop("log_path", None)
+        payload["secret_handling"] = _secret_handling(result)
         if result.get("egress_blocked"):
             payload["result"] = "blocked"
             payload["instruction"] = _egress_blocked_instruction(result)
@@ -2700,9 +2744,6 @@ def _auth_payload(arguments: dict) -> dict:
             payload["picture_markdown"] = picture
         payload["result"] = "waiting"
         payload["instruction"] = _waiting_instruction(payload)
-    elif action == "submit":
-        payload["result"] = "blocked"
-        payload["instruction"] = "Use the site's visible browser window to enter credentials."
     elif action == "status":
         if not action_id:
             from . import authflow
@@ -2720,6 +2761,7 @@ def _auth_payload(arguments: dict) -> dict:
             return payload
         result = auth_session.status(action_id)
         payload.update(result)
+        payload["secret_handling"] = _secret_handling(result)
         state = result.get("status")
         if state == "signed_in":
             return _finish_auth_verification(payload)
@@ -2752,12 +2794,19 @@ def _auth_payload(arguments: dict) -> dict:
                 "envoy_auth import needs browser: chrome, edge, brave, vivaldi, "
                 "chromium or safari"
             )
+        if source not in set(AUTH_SCHEMA["properties"]["browser"]["enum"]):
+            payload.update({
+                "result": "blocked",
+                "error": {"code": "invalid_browser", "message": "Choose a supported local browser"},
+                "instruction": "Choose chrome, edge, brave, vivaldi, chromium, or safari.",
+            })
+            return payload
         from .cookies import import_cookies
 
         payload.update(import_cookies(source, source_url=url))
         from . import authflow
 
-        payload["source_url"] = authflow.redact_auth_url(url)
+        payload["source_url"] = authflow.redact_auth_result_url(url)
         payload["use_local_store"] = True
         payload["result"] = "ready"
         payload["instruction"] = (

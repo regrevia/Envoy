@@ -9,7 +9,7 @@ so a share URL keeps the verdict of its share family.
 
 | Host / link | Verdict | What the host agent should do |
 | --- | --- | --- |
-| `youtube.com/watch`, `m.youtube.com/watch`, `youtu.be/<id>`, `youtube.com/live/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
+| `youtube.com/watch`, `m.youtube.com/watch`, `music.youtube.com/watch`, `youtube-nocookie.com/embed/<id>`, `youtu.be/<id>`, `youtube.com/live/<id>` | `supported` | Call `envoy_read`. Captions come back as timed text when the video has them; when it does not, the read covers a bounded range or reports the gap instead of a network error. |
 | `bilibili.com/video/BV…`, `/video/av<ID>`, `b23.tv`, `bili2233.cn` | `supported` | Call `envoy_read`. AV ids use the Bilibili `aid` query; both registered share hosts are resolved before the public metadata read. |
 | `tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com` | `supported` | Call `envoy_read`. Short links resolve to the video when available. A page that explicitly says it is unavailable in your area is reported as a source restriction. |
 | `instagram.com/p/`, `/reel/`, `/tv/` | `unsupported` | Do not call Envoy. Use the host's native fetch, or state that it is login-walled. |
@@ -21,6 +21,7 @@ so a share URL keeps the verdict of its share family.
 | `dailymotion.com`, non-video `vimeo.com` paths | `unknown` | Try `envoy_read` first, then fall back. |
 | `linkedin.com`, `live.douyin.com`, `t.me/+…` | `unsupported` | Do not call Envoy. |
 | PDF, audio, video, RSS direct links | `supported` | Call `envoy_read` with the link. |
+| `drive.google.com/file/d/<id>/view`, `drive.google.com/open?id=<id>` | `supported` | Call `envoy_read`. Both forms use the file download endpoint while preserving the original share URL as the locator. |
 
 `classify_public_url()` 只做静态匹配，不联网解析短链。短链一律标记为页面读取，由隔离浏览器跟随重定向后落到真实页面。
 

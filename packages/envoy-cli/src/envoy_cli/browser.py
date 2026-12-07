@@ -510,6 +510,22 @@ def _prune_screenshots(root: Path) -> None:
             continue
 
 
+def _credential_form_present(page, url: str, title: str, text: str) -> bool:
+    """Reject credential/account-picker surfaces before text or pixels escape."""
+
+    if _looks_like_login_route(url):
+        return True
+    try:
+        if page.locator("input[type='password']").count() > 0:
+            return True
+    except Exception:
+        pass
+    probe = f"{title}\n{text}".lower()
+    return any(marker in probe for marker in (
+        "choose an account", "select an account", "选择账号", "选择帐户", "切换账号",
+    ))
+
+
 def _page_screenshot(page, source_url: str) -> str:
     """A picture of the page Envoy actually rendered, for a human to look at.
 
@@ -520,6 +536,15 @@ def _page_screenshot(page, source_url: str) -> str:
     text and the diagnosis remain the answer when no picture can be taken.
     """
 
+    try:
+        if _credential_form_present(page, str(page.url or source_url), page.title(), page.inner_text("body", timeout=1000)):
+            return ""
+    except AttributeError:
+        # Minimal test doubles have no DOM API; normal screenshot checks apply.
+        pass
+    except Exception:
+        # A real renderer that cannot be classified fails closed, not to pixels.
+        return ""
     try:
         root = screenshot_dir()
     except OSError:
@@ -1326,6 +1351,13 @@ def _capture(
     title, text = _load_visible_content(
         page, rounds=scroll_rounds, wheel=wheel, click_labels=click_labels
     )
+    if _credential_form_present(page, str(page.url or source_url), title, text):
+        # Do not serialize account names, input values, body text or a screenshot.
+        raise BrowserChallengeRequired(
+            "The site asks for credentials; enter them only in its visible sign-in window",
+            final_url=_redacted(str(page.url or source_url)),
+            failure_kind="login_required",
+        )
     try:
         html = str(page.content())
     except Exception as exc:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from envoy_cli import auth_session, authflow, auth_window, browser, cache, cookies, mcp, permissions, reader
+from envoy_cli import auth_session, authflow, auth_window, browser, cache, cli, cookies, mcp, permissions, reader
 
 
 def _cookie(name: str, path: str, *, secure: bool = False, expires: float = 0) -> dict:
@@ -197,3 +197,174 @@ def test_login_hint_and_mcp_import_redact_userinfo(monkeypatch, tmp_path):
     payload = mcp._auth_payload({"action": "import", "url": url, "browser": "chrome"})
     assert payload["source_url"] == "https://example.com/login"
     assert "super-secret" not in json.dumps(payload)
+
+
+def test_oauth_final_url_is_redacted_in_new_and_legacy_state(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_AUTH_DIR", str(tmp_path / "auth"))
+    action = authflow.create_auth_action("https://example.com/login")
+    action_id = action["action_id"]
+    final_url = (
+        "https://example.com/callback?code=oauth-secret&access_token=token-secret"
+        "&state=keep#refresh-fragment"
+    )
+    assert auth_session._write_worker_state(
+        action_id,
+        {"status": "signed_in", "attempt_id": "attempt", "final_url": final_url},
+        "attempt",
+    )
+    stored = auth_session._state_path(action_id).read_text(encoding="utf-8")
+    assert "oauth-secret" not in stored
+    assert "token-secret" not in stored
+    assert "refresh-fragment" not in stored
+    assert "state=keep" in stored
+
+    auth_session._write_state(action_id, {"status": "signed_in", "final_url": final_url})
+    result = auth_session.status(action_id)
+    assert "oauth-secret" not in json.dumps(result)
+    assert "token-secret" not in json.dumps(result)
+    assert "refresh-fragment" not in json.dumps(result)
+    assert "oauth-secret" not in auth_session._state_path(action_id).read_text(encoding="utf-8")
+
+
+def test_remote_http_login_is_upgraded_but_loopback_is_unchanged(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_AUTH_DIR", str(tmp_path / "auth"))
+    remote = authflow.create_auth_action("http://example.com/login")
+    local = authflow.create_auth_action("http://localhost:8000/login")
+    assert remote["source_url"] == "https://example.com/login"
+    assert local["source_url"] == "http://localhost:8000/login"
+
+
+def test_auth_contract_declares_that_the_agent_never_sees_credentials(monkeypatch):
+    monkeypatch.setattr(auth_session, "start", lambda *args, **kwargs: {
+        "action_id": "auth-safe",
+        "host": "example.com",
+        "source_url": "https://example.com/login",
+        "status": "waiting",
+        "browser": "visible",
+    })
+    payload = mcp._auth_payload({"action": "open", "action_id": "auth-safe"})
+    assert payload["secret_handling"] == {
+        "input_mode": "direct_to_site",
+        "origin": "example.com",
+        "credentials_visible_to_agent": False,
+        "session_store": "local_envoy_profile_owner_only",
+    }
+    assert "Never ask for or relay" in payload["instruction"]
+    schema = mcp.AUTH_SCHEMA
+    assert schema["additionalProperties"] is False
+    assert not {"username", "password", "code"} & set(schema["properties"])
+    assert "submit" not in schema["properties"]["action"]["enum"]
+    description = next(tool for tool in mcp.TOOLS if tool["name"] == "envoy_auth")["description"]
+    assert "model cannot see" in description
+
+
+def test_full_mcp_never_reflects_legacy_secret_fields(capsys, caplog):
+    secret = "fixture-password-never-reflect-86bd"
+    exit_code = mcp.run_lines([
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "envoy_auth",
+            "arguments": {
+                "action": "submit",
+                "username": "fixture-user@example.invalid",
+                "password": secret,
+                "timeout_seconds": secret,
+                "browser": secret,
+            },
+        }},
+    ])
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert secret not in output
+    assert secret not in caplog.text
+    response = json.loads(output.splitlines()[1])
+    structured = response["result"]["structuredContent"]
+    if isinstance(structured, str):
+        structured = json.loads(structured)
+    assert structured["result"] == "blocked"
+
+
+def test_clear_invalidates_marker_and_long_lived_cookie_cache(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ENVOY_AUTH_DIR", str(tmp_path / "auth"))
+    authflow.mark_profile_session("example.com")
+    browser._COOKIE_HEADER_CACHE["https://example.com/"] = "sid=cleared-secret"
+    monkeypatch.setattr(
+        "envoy_cli.profile_state.clear_profile_state",
+        lambda: {"cleared": True, "entries_removed": 1, "failures": 0},
+    )
+    monkeypatch.setattr(cookies, "clear_imported_cookies", lambda: True)
+    monkeypatch.setattr(auth_session, "stop", lambda action_id: {"status": "canceled"})
+
+    args = types.SimpleNamespace(auth_command="clear", host=None, json=True)
+    assert cli._run_auth(args) == 0
+    assert authflow.profile_session_known("example.com") is False
+    assert browser._COOKIE_HEADER_CACHE == {}
+    monkeypatch.setattr(browser, "profile_cookie_header", lambda url: "sid=cleared-secret")
+    assert reader._credential_cookie_header("https://example.com/") == ""
+    assert "cleared-secret" not in capsys.readouterr().out
+
+
+def test_login_form_is_never_serialized_or_photographed(monkeypatch):
+    class Page:
+        url = "https://example.com/login"
+        def title(self):
+            return "Choose an account"
+
+        def inner_text(self, *args, **kwargs):
+            return "fixture-user@example.invalid"
+
+        def locator(self, selector):
+            return types.SimpleNamespace(count=lambda: 1)
+
+        def content(self):
+            pytest.fail("credential HTML must not be serialized")
+
+        def screenshot(self, **kwargs):
+            pytest.fail("credential pixels must not be captured")
+
+    page = Page()
+    monkeypatch.setattr(
+        browser,
+        "_load_visible_content",
+        lambda *args, **kwargs: ("Choose an account", "fixture-user@example.invalid"),
+    )
+    with pytest.raises(browser.BrowserChallengeRequired):
+        browser._capture(page, page.url, capture_screenshot=True)
+    assert browser._page_screenshot(page, page.url) == ""
+
+
+def test_sensitive_query_is_rejected_and_scrubbed_from_legacy_action(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_AUTH_DIR", str(tmp_path / "auth"))
+    secret = "fixture-password-query-7c21"
+    with pytest.raises(ValueError, match="query"):
+        authflow.create_auth_action(f"https://example.com/login?password={secret}")
+    assert authflow.list_auth_actions() == []
+
+    action_id = "auth-legacy-secret"
+    authflow._write(authflow._action_path(action_id), {
+        "action_id": action_id,
+        "status": "pending",
+        "source_url": f"https://example.com/login?username=fixture-user&password={secret}",
+        "expires_at": 4_000_000_000,
+    })
+    authflow.load_auth_action(action_id)
+    assert secret not in authflow._action_path(action_id).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="query"):
+        auth_session.start("", action_id=action_id, timeout_seconds=0)
+
+
+def test_session_state_log_and_qr_files_are_owner_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVOY_AUTH_DIR", str(tmp_path / "auth"))
+    action = authflow.create_auth_action("https://example.com/login")
+    monkeypatch.setattr(auth_session, "FIRST_SHOT_SECONDS", 0)
+    monkeypatch.setattr(auth_session, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(
+        auth_session.subprocess,
+        "Popen",
+        lambda *args, **kwargs: types.SimpleNamespace(pid=5150),
+    )
+    result = auth_session.start("", action_id=action["action_id"], visible=True)
+    assert permissions.is_owner_only(auth_session._state_path(action["action_id"]))
+    assert permissions.is_owner_only(Path(result["log_path"]))
+    assert permissions.is_owner_only(auth_session._session_dir(action["action_id"]))
+    assert permissions.is_owner_only(authflow.actions_dir())

@@ -77,6 +77,7 @@ def build_payload(platforms) -> dict[str, object]:
             "douyin_note": platforms._DOUYIN_NOTE_RE.pattern,
             "douyin_live": platforms._DOUYIN_LIVE_RE.pattern,
             "x_status": platforms._X_STATUS_RE.pattern,
+            "youtube_embed": platforms._YOUTUBE_EMBED_RE.pattern,
         },
         "supported": {
             "hosts": sorted(platforms._SUPPORTED_HOSTS),
@@ -84,6 +85,7 @@ def build_payload(platforms) -> dict[str, object]:
             "host_suffixes": sorted(platforms._SUPPORTED_HOST_SUFFIXES),
             "file_suffixes": sorted(platforms._SUPPORTED_FILE_SUFFIXES),
             "douyin_hosts": sorted(platforms._DOUYIN_READ_HOSTS),
+            "youtube_nocookie_hosts": sorted(platforms._YOUTUBE_NOCOOKIE_HOSTS),
         },
         "unsupported": {
             "hosts": sorted(platforms._UNSUPPORTED_HOSTS),

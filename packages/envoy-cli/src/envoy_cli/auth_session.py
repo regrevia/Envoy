@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import authflow, auth_window, process_control
 from .media import interprocess_file_lock
+from .permissions import restrict_to_owner
 
 _LOGIN_HINTS = (
     "登录",
@@ -169,14 +170,42 @@ def read_state(action_id: str) -> dict:
         payload = json.loads(_state_path(action_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict):
+        return {}
+    if payload.get("final_url"):
+        original = str(payload["final_url"])
+        redacted = authflow.redact_auth_result_url(original)
+        payload["final_url"] = redacted
+        if redacted != original:
+            # Scrub legacy OAuth parameters from disk as well as from the result.
+            try:
+                _write_state(action_id, payload)
+            except OSError:
+                pass
+    reason = str(payload.get("reason") or "")
+    if payload.get("reason_code") == "profile_busy" or reason.startswith("profile_busy:"):
+        payload["reason"] = "profile_busy: Another browser is using the Envoy profile"
+    elif reason and not (
+        reason.startswith("the site's network risk control")
+        or reason in {
+            "playwright_missing",
+            "sign_in_failed",
+            "The previous sign-in window is still running; close it before switching mode.",
+        }
+    ):
+        # Legacy errors could embed a URL, cookie or command line. Keep only a
+        # stable category; detailed local logs are never returned through MCP.
+        payload["reason"] = "sign_in_failed"
+    return payload
 
 
 def _write_state(action_id: str, payload: dict) -> None:
     path = _state_path(action_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    restrict_to_owner(path.parent, directory=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8", newline="")
+    restrict_to_owner(tmp)
     os.replace(tmp, path)
 
 
@@ -199,9 +228,14 @@ def _write_worker_state(action_id: str, payload: dict, attempt_id: str) -> bool:
     current_attempt = str(current.get("attempt_id") or "")
     if current_attempt and current_attempt != attempt_id:
         return False
+    safe_payload = dict(payload)
+    if safe_payload.get("final_url"):
+        safe_payload["final_url"] = authflow.redact_auth_result_url(
+            str(safe_payload["final_url"])
+        )
     _write_state(
         action_id,
-        {**payload, **({"attempt_id": attempt_id} if attempt_id else {})},
+        {**safe_payload, **({"attempt_id": attempt_id} if attempt_id else {})},
     )
     return True
 
@@ -257,7 +291,8 @@ def start(
     action["source_url"] = authflow.validate_auth_url(action.get("source_url") or url)
     action_id = str(action["action_id"])
     work = _session_dir(action_id)
-    work.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True, mode=0o700)
+    restrict_to_owner(work, directory=True)
 
     # A second open can arrive before the first worker writes its PID. Keep the
     # check and spawn in one per-action lock, then register the child immediately.
@@ -309,6 +344,7 @@ def start(
             ]
             cmd.append("--visible" if visible else "--headless")
             with open(log, "ab") as handle:
+                restrict_to_owner(log)
                 process = subprocess.Popen(
                     cmd,
                     stdin=subprocess.DEVNULL,
@@ -563,6 +599,7 @@ def _worker(
                             ).first
                             if qr.is_visible():
                                 qr.screenshot(path=str(shot_tmp), timeout=1500)
+                                restrict_to_owner(shot_tmp)
                                 os.replace(shot_tmp, shot)
                             else:
                                 shot.unlink(missing_ok=True)
@@ -619,14 +656,14 @@ def _worker(
                     context.close()
                 except Exception:
                     pass
-    except TimeoutError as exc:
+    except TimeoutError:
         # Another Envoy browser holds the profile. Failing fast is the honest
         # answer: two Chromium instances on one profile corrupt each other.
         _write_worker_state(
             action_id,
             {
                 "status": "failed",
-                "reason": f"profile_busy: {exc}",
+                "reason": "profile_busy: Another browser is using the Envoy profile",
                 "reason_code": "profile_busy",
                 "updated_at": time.time(),
             },
@@ -648,7 +685,10 @@ def _worker(
             action_id,
             {
                 "status": "failed",
-                "reason": f"profile_busy: {exc}" if busy else f"{type(exc).__name__}: {exc}",
+                "reason": (
+                    "profile_busy: Another browser is using the Envoy profile"
+                    if busy else f"{type(exc).__name__}: browser launch failed"
+                ),
                 "reason_code": "profile_busy" if busy else "browser_launch_failed",
                 "updated_at": time.time(),
             },

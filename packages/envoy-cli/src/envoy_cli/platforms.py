@@ -33,7 +33,9 @@ _DOUYIN_VIDEO_RE = re.compile(r"^/(?:video|share/video)/\d+", re.IGNORECASE)
 _WEIBO_HOSTS = {"weibo.com", "www.weibo.com", "m.weibo.cn", "weibo.cn", "www.weibo.cn"}
 _WEIBO_SHORT_HOSTS = {"t.cn"}
 _WEIBO_TV_RE = re.compile(r"^/tv/show/", re.IGNORECASE)
-_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+_YOUTUBE_NOCOOKIE_HOSTS = {"youtube-nocookie.com", "www.youtube-nocookie.com"}
+_YOUTUBE_EMBED_RE = re.compile(r"^/embed/[^/?#]+", re.IGNORECASE)
 _TIKTOK_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
 _TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 _TIKTOK_VIDEO_RE = re.compile(r"^/@[^/]+/video/\d+", re.IGNORECASE)
@@ -112,6 +114,8 @@ def classify_public_url(value: str) -> str:
             return "xiaohongshu_note"
     if host == "youtu.be" and path.strip("/"):
         return "video_page"
+    if host in _YOUTUBE_NOCOOKIE_HOSTS:
+        return "video_page" if _YOUTUBE_EMBED_RE.match(path) else "generic"
     if host in _YOUTUBE_HOSTS:
         if path in {"/watch", "/live"} or re.match(r"^/(?:shorts|embed|live)/[^/]+", path):
             return "video_page"
@@ -383,6 +387,7 @@ _SUPPORTED_HOSTS = {
     "theguardian.com",
     "youtube.com",
     "m.youtube.com",
+    "music.youtube.com",
     "platformer.news",
     "feeds.arstechnica.com",
     "feeds.simplecast.com",
@@ -493,6 +498,8 @@ def read_support_verdict(value: str) -> str:
         # Only /<video id> is answerable (oEmbed metadata); channels, albums
         # and showcases need the logged-in app shell.
         return "supported" if _VIMEO_VIDEO_RE.fullmatch(path) else "unknown"
+    if host == "youtube-nocookie.com":
+        return "supported" if _YOUTUBE_EMBED_RE.match(path) else "unknown"
     if host in _SUPPORTED_HOSTS or host.endswith(_SUPPORTED_HOST_SUFFIXES):
         return "supported"
     if lowered_path.endswith(_SUPPORTED_FILE_SUFFIXES):

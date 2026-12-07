@@ -803,6 +803,23 @@ def _run_auth(args) -> int:
     from . import authflow, profile_state
 
     target = getattr(args, "host", None)
+    from . import auth_session, browser
+
+    # Other long-lived MCP processes consult this marker before touching their
+    # in-memory cookie cache, so invalidate it before deleting any local state.
+    markers_cleared = authflow.clear_profile_sessions(target)
+    browser.reset_profile_cookie_cache()
+    stopped = 0
+    for action in authflow.list_auth_actions():
+        if action.get("status") not in {"pending", "verifying"}:
+            continue
+        if target and action.get("host") != target:
+            continue
+        try:
+            auth_session.stop(action["action_id"])
+            stopped += 1
+        except (OSError, ValueError):
+            pass
     if target:
         result = profile_state.clear_site_cookies(target)
     else:
@@ -812,7 +829,8 @@ def _run_auth(args) -> int:
     payload = {
         **result,
         "imported_cookies_removed": removed_cookies,
-        "pauses_invalidated": invalidated,
+        "profile_markers_cleared": markers_cleared,
+        "pauses_invalidated": invalidated + stopped,
     }
     _emit(
         payload,

@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from urllib.parse import urlparse
 
+from . import authflow
 from .browser import browser_profile_dir, harden_context, persistent_context_kwargs
 from .media import interprocess_file_lock
 
@@ -208,8 +209,28 @@ def open_login_window(
         "timed_out": timed_out,
         "waited_seconds": round(time.monotonic() - started, 1),
         "pages_seen": pages_seen,
-        "final_url": final_url,
+        "final_url": authflow.redact_auth_result_url(final_url),
     }
+
+
+def _safe_verification_diagnostics(details: dict) -> dict:
+    """Keep only non-secret diagnostic values and redact every URL field."""
+
+    safe = {}
+    for key, value in (details or {}).items():
+        if "url" in key.lower():
+            if isinstance(value, str):
+                safe[key] = authflow.redact_auth_result_url(value)
+            elif isinstance(value, (list, tuple)):
+                safe[key] = [
+                    authflow.redact_auth_result_url(item) if isinstance(item, str) else ""
+                    for item in value
+                ]
+        elif key in {"failure_kind", "final_page_kind", "reason", "code", "backend", "kind", "page_kind"}:
+            safe[key] = str(value)[:80]
+        elif isinstance(value, (bool, int, float)) or value is None:
+            safe[key] = value
+    return safe
 
 
 def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
@@ -241,8 +262,8 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             "media_access": False,
             "headless_reusable": False,
             "reason": reason,
-            "error": str(exc),
-            **exc.diagnostics,
+            "error": type(exc).__name__,
+            **_safe_verification_diagnostics(exc.diagnostics),
         }
 
     except Exception as exc:
@@ -251,13 +272,19 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             and type(exc).__module__.startswith("playwright.")
         )
         if not isinstance(exc, TimeoutError) and not playwright_timeout:
-            raise
+            return {
+                "page_access": False,
+                "media_access": False,
+                "headless_reusable": False,
+                "reason": "verification_failed",
+                "error": type(exc).__name__,
+            }
         return {
             "page_access": False,
             "media_access": False,
             "headless_reusable": False,
             "reason": "verification_timeout",
-            "error": str(exc),
+            "error": type(exc).__name__,
         }
 
     title = page.title

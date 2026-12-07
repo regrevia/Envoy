@@ -520,6 +520,7 @@ def test_classify_video_source_covers_major_platforms_and_source_kinds():
 
     cases = [
         ("https://www.youtube.com/@creator/videos", "youtube", "creator"),
+        ("https://www.youtube-nocookie.com/embed/jNQXAC9IVRw", "youtube", "video"),
         ("https://youtu.be/demo", "youtube", "video"),
         ("https://www.bilibili.com/video/BV1demo", "bilibili", "video"),
         ("https://b23.tv/demo", "bilibili", "share"),
@@ -537,6 +538,10 @@ def test_classify_video_source_covers_major_platforms_and_source_kinds():
         result = classify_video_source(url)
         assert result["platform"] == platform
         assert result["source_kind"] == source_kind
+
+    embed = classify_video_source("https://www.youtube-nocookie.com/embed/jNQXAC9IVRw")
+    assert embed["supports_ytdlp"] is True
+    assert embed["source_kind"] != "public_page"
 
 
 def test_douyin_user_modal_link_is_normalized_to_video_source():

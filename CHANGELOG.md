@@ -2,6 +2,37 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.68 - 2026-12-07
+
+### 中文
+
+- 登录凭据边界继续收紧：MCP 运行时白名单与 timeout/browser 校验不再回显秘密；远程 HTTP 登录先升级 HTTPS；
+  query 中的用户名、密码、OAuth code/token 会被拒绝或去敏。登录回跳 `final_url` 在新写入和 legacy 读取时都脱敏，
+  登录/账号选择页不再返回正文或整页截图。`auth clear` 同时移除 profile-session 标记、派生 jar、活动 worker 和缓存，
+  长驻 MCP 进程也不能继续附着已清除会话。action、session、log、QR 文件统一 owner-only。
+
+- 后端媒体下载不再把 Cookie 或签名媒体 URL 放进 ffmpeg argv：HLS 经带一次性路径的 loopback 临时代理读取，
+  每个上游 URL 独立校验 cookie 的 domain/path/Secure/expiry，成功、异常、超时均关闭代理并清理 session 私有 profile 与 jar。
+  yt-dlp 错误中的 Cookie、会话键值和签名查询参数统一去敏，登录页只返回站点内安全输入指引。
+
+- 链接与 UX：Google Drive `open?id=<id>` 复用文件下载端点并保留原始 locator；YouTube Music 进入正式支持；
+  `youtube-nocookie.com/embed/<id>` 在 CLI、后端任务和 DSH 中按视频读取，其他 nocookie 路径不泛化。
+
+### English
+
+- Tightened credential boundaries: runtime auth allowlists and validation no longer reflect secrets; remote HTTP sign-in
+  upgrades to HTTPS before navigation; credential-bearing query values are rejected or redacted. OAuth callback `final_url`
+  is sanitized for new and legacy sessions. Login/account-picker pages no longer return body text or full-page screenshots.
+  `auth clear` invalidates profile markers, derived jars, active workers and cached cookies, including in long-lived MCP processes.
+  Auth state, logs and QR files are owner-only.
+
+- Backend HLS downloads no longer place cookies or signed media URLs in ffmpeg argv. A loopback proxy with a one-time path
+  injects authentication per upstream URL after checking domain, path, Secure and expiry, then closes on success, error or
+  timeout. Session-private profiles and jars are cleaned up, and yt-dlp errors are redacted before reaching task results.
+
+- Link UX: Drive `open?id=<id>` uses the file download endpoint while retaining the original locator; YouTube Music is
+  supported; `youtube-nocookie.com/embed/<id>` takes the video path in the CLI, backend and DSH without generalizing other paths.
+
 ## 0.1.67 - 2026-12-07
 
 ### 中文
