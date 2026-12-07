@@ -364,7 +364,21 @@ def test_session_state_log_and_qr_files_are_owner_only(monkeypatch, tmp_path):
         lambda *args, **kwargs: types.SimpleNamespace(pid=5150),
     )
     result = auth_session.start("", action_id=action["action_id"], visible=True)
-    assert permissions.is_owner_only(auth_session._state_path(action["action_id"]))
+    state_path = auth_session._state_path(action["action_id"])
+    account = permissions._account_of(permissions._owner_name() or "")
+    sid = str(permissions._owner_sid() or "").lower()
+    acl_summary = [
+        {
+            "owner_name": normalized == account,
+            "owner_sid": normalized == sid,
+            "raw_owner_sid": raw.lower() == sid,
+            "system": normalized in permissions._SYSTEM_ACCOUNTS,
+        }
+        for raw, normalized in permissions._acl_entries(
+            permissions._run_capture(["icacls", str(state_path)])
+        )
+    ]
+    assert permissions.is_owner_only(state_path), acl_summary
     assert permissions.is_owner_only(Path(result["log_path"]))
     assert permissions.is_owner_only(auth_session._session_dir(action["action_id"]))
     assert permissions.is_owner_only(authflow.actions_dir())
