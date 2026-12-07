@@ -41,7 +41,7 @@ def test_windows_uses_an_acl_instead_of_posix_mode_bits(monkeypatch, tmp_path):
     permissions.restrict_to_owner(path)
 
     assert emitted
-    command = emitted[0]
+    command = next(command for command in emitted if command[0] == "powershell")
     assert command[0] == "powershell"
     script = next(value for value in command if "SetAccessRuleProtection" in value)
     assert "RemoveAccessRule" in script
@@ -69,12 +69,27 @@ def test_windows_removes_existing_non_owner_grants(monkeypatch, tmp_path):
     monkeypatch.setattr(permissions.subprocess, "run", run)
     permissions.restrict_to_owner(path)
 
-    command = emitted[0]
+    command = next(command for command in emitted if command[0] == "powershell")
     assert command[0] == "powershell"
     script = next(value for value in command if "SetAccessRuleProtection" in value)
     assert "RemoveAccessRule" in script
     assert "SetAccessRule" in script
     assert sid in command
+
+
+def test_windows_new_file_inherits_a_secured_parent_without_an_acl_process(monkeypatch, tmp_path):
+    monkeypatch.setattr(permissions, "_running_on_windows", lambda: True)
+    monkeypatch.setattr(
+        permissions,
+        "is_owner_only",
+        lambda path: path == tmp_path,
+    )
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("a secured parent must not spawn another ACL process")
+
+    monkeypatch.setattr(permissions, "_system_run", unexpected)
+    permissions.restrict_to_owner(tmp_path / "new-session.json.tmp")
 
 
 def test_windows_acl_reader_accepts_only_the_running_account(monkeypatch, tmp_path):

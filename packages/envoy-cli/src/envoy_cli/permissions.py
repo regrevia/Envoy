@@ -126,6 +126,12 @@ def restrict_to_owner(path: Path, *, directory: bool = False) -> None:
     """
 
     if _running_on_windows():
+        if is_owner_only(path):
+            return
+        if not path.exists() and is_owner_only(path.parent):
+            # A new file inherits the secured directory. Do not start a fresh
+            # PowerShell process for every atomic temporary file.
+            return
         sid = _owner_sid()
         if not sid:
             return
