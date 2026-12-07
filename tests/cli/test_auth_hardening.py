@@ -371,7 +371,26 @@ def test_session_state_log_and_qr_files_are_owner_only(monkeypatch, tmp_path):
 
 
 def test_permission_calls_do_not_use_a_browser_popen_mock(monkeypatch):
-    sentinel = object()
-    monkeypatch.setattr(permissions, "_REAL_RUN", lambda *args, **kwargs: sentinel)
+    calls = []
+
+    class RealProcess:
+        returncode = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def communicate(self, **kwargs):
+            return "fixture-owner", ""
+
+    def real_popen(*args, **kwargs):
+        calls.append((args, kwargs))
+        return RealProcess()
+
+    monkeypatch.setattr(permissions, "_REAL_POPEN", real_popen)
     monkeypatch.setattr(permissions.subprocess, "Popen", lambda *args, **kwargs: None)
-    assert permissions._system_run(["whoami"]) is sentinel
+    result = permissions._system_run(["whoami"], capture_output=True, text=True, timeout=1)
+    assert result.stdout == "fixture-owner"
+    assert calls[0][0][0] == ["whoami"]

@@ -15,7 +15,6 @@ import subprocess
 from pathlib import Path
 
 _REAL_POPEN = subprocess.Popen
-_REAL_RUN = subprocess.run
 
 
 def _running_on_windows() -> bool:
@@ -25,9 +24,23 @@ def _running_on_windows() -> bool:
 def _system_run(*args, **kwargs):
     """Keep browser-process mocks out of OS identity and ACL operations."""
 
-    if subprocess.Popen is not _REAL_POPEN:
-        return _REAL_RUN(*args, **kwargs)
-    return subprocess.run(*args, **kwargs)
+    if subprocess.Popen is _REAL_POPEN:
+        return subprocess.run(*args, **kwargs)
+    options = dict(kwargs)
+    check = options.pop("check", False)
+    timeout = options.pop("timeout", None)
+    capture = options.pop("capture_output", False)
+    input_value = options.pop("input", None)
+    if capture:
+        options["stdout"] = subprocess.PIPE
+        options["stderr"] = subprocess.PIPE
+    with _REAL_POPEN(*args, **options) as process:
+        stdout, stderr = process.communicate(input=input_value, timeout=timeout)
+    if check and process.returncode:
+        raise subprocess.CalledProcessError(
+            process.returncode, args, output=stdout, stderr=stderr
+        )
+    return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
 
 
 def _run_capture(command: list[str]) -> str:
