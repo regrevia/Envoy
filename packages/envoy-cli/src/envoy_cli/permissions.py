@@ -135,6 +135,7 @@ def _windows_acl_is_owner_only(path: Path) -> bool:
     account = _account_of(_owner_name())
     if not account:
         return False
+    owner_sid = str(_owner_sid() or "").lower()
     output = _run_capture(["icacls", str(path)])
     if not output:
         return False
@@ -148,7 +149,11 @@ def _windows_acl_is_owner_only(path: Path) -> bool:
         if not head:
             return False
         principal = _account_of(head[-1])
-        if principal != account and principal not in _SYSTEM_ACCOUNTS:
+        if (
+            principal != account
+            and (not owner_sid or principal != owner_sid)
+            and principal not in _SYSTEM_ACCOUNTS
+        ):
             return False
         grants += 1
     return grants >= 1

@@ -101,6 +101,23 @@ def test_windows_acl_reader_accepts_only_the_running_account(monkeypatch, tmp_pa
     assert permissions.is_owner_only(path) is True
 
 
+def test_windows_acl_accepts_the_running_users_sid(monkeypatch, tmp_path):
+    sid = "S-1-5-21-1-2-3-1001"
+    monkeypatch.setattr(permissions, "_running_on_windows", lambda: True)
+    monkeypatch.setattr(permissions, "_owner_name", lambda: "DESKTOP-ABC\\runner")
+    monkeypatch.setattr(permissions, "_owner_sid", lambda: sid)
+    path = tmp_path / "config.json"
+    path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        permissions.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, stdout=f"{path} {sid}:(F)\n", stderr="",
+        ),
+    )
+    assert permissions.is_owner_only(path) is True
+
+
 def test_a_mode_that_leaves_a_file_world_readable_is_reported(monkeypatch, tmp_path):
     path = tmp_path / "config.json"
     path.write_text("{}", encoding="utf-8")
