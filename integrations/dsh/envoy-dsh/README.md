@@ -1,5 +1,13 @@
 # Envoy for DeepSeek Harness
 
+Read what the host cannot read itself: videos and audio transcripts, PDFs and Office
+documents, image posts, pages that need scrolling or a login, and GitHub links when no
+`git` is around.
+
+```bash
+dsh plugin --profile web add envoy-dsh
+```
+
 This package is a DeepSeek Harness bundle for [Envoy](../../../README.md). It
 does three things in one install:
 
