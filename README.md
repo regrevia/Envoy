@@ -51,7 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/in
 curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.sh | sh -s -- codex
 
 # DeepSeek Harness —— 只装阅读插件，不带运行时
-dsh plugin --profile desktop add envoy-dsh   # 桌面版（dsh web 用 --profile web）
+dsh plugin --profile desktop add envoy-dsh   # 桌面版
+dsh plugin --profile web add envoy-dsh       # dsh web
 ```
 
 默认是完整档：runtime + Chromium + Whisper `base` 权重，≈1.0 GB（178 + 683 + 141 MB），安装时备好渲染用的浏览器和本地转写模型。扫描 PDF 渲染与图片 OCR 另有可选依赖。Chromium 占其中 1–2 分钟，权重随后下载；两步都可以重跑补齐，幂等。磁盘吃紧或只在 CI/容器里跑，用 `--profile minimal`：只装 runtime（≈178 MB，读普通网页、PDF、图片），Chromium 与权重留给首次使用时的报错命令（`envoy browser setup`、`envoy asr install --model base`）。介于两者之间是 `--profile standard`（runtime + Chromium，≈860 MB，不求转写）。体积口径与平台差异见 [INSTALL.md](integrations/skills/envoy/INSTALL.md)。
@@ -202,7 +203,8 @@ curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/in
 curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.sh | sh -s -- codex
 
 # DeepSeek Harness — reading plugin only, no runtime
-dsh plugin --profile desktop add envoy-dsh   # use --profile web for dsh web
+dsh plugin --profile desktop add envoy-dsh   # desktop app
+dsh plugin --profile web add envoy-dsh       # dsh web
 ```
 
 Codex 0.156+ does not load plugin hooks, so the Codex line also runs `envoy hook install --host codex`; Codex then asks you once, inside Codex, to trust it with `/hooks`, and that approval is not written to disk (`envoy hook status --host codex` reports `trusted: unknown` rather than guessing). Restart the host after installing.
