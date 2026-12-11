@@ -5,7 +5,8 @@ documents, image posts, pages that need scrolling or a login, and GitHub links w
 `git` is around.
 
 ```bash
-dsh plugin --profile web add envoy-dsh
+dsh plugin --profile desktop add envoy-dsh   # desktop app
+dsh plugin --profile web add envoy-dsh       # dsh web
 ```
 
 This package is a DeepSeek Harness bundle for [Envoy](../../../README.md). It
@@ -120,12 +121,7 @@ is not on PATH):
 curl -fsSL https://raw.githubusercontent.com/regrevia/Envoy/main/integrations/install.sh | sh -s -- dsh
 ```
 
-Without the script it is the same single command, optionally with
-`--profile <name>`:
-
-```text
-dsh plugin --profile web add envoy-dsh
-```
+Without the script it is the same two commands as above, one per profile.
 
 A release tarball (`envoy-dsh-<version>.tgz` on the GitHub release) installs
 with the same command and does not wait on the npm registry, which publishes

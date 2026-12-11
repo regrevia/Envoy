@@ -1,6 +1,6 @@
 {
   "name": "envoy-dsh",
-  "version": "0.1.69",
+  "version": "0.1.70",
   "description": "Read what the host cannot read itself: video and audio transcripts, PDFs and Office documents, image posts, pages behind a login, GitHub links when no git is around. One install mounts the MCP bridge, the skill and the link router.",
   "type": "module",
   "license": "Apache-2.0",
