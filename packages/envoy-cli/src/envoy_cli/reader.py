@@ -2615,11 +2615,8 @@ def _attach_browser_video_evidence(
                 Need(
                     action_id=f"confirm-page-video-{response.material_id or request.request_id}",
                     type="request_input",
-                    purpose="confirm which page video is the requested post",
-                    reason=(
-                        "The page exposes several different video files and none matches "
-                        "the requested post id"
-                    ),
+                    purpose="provide the requested video for frame inspection",
+                    reason=reason,
                 )
             ]
         return response.model_copy(update=update)
@@ -2753,14 +2750,22 @@ def _attach_browser_video_evidence(
                 "for local processing"
             )
             selection_reason = "unsafe_candidate"
+        elif distinct_files == 1:
+            reason = (
+                "One candidate video file was identified, but the player did not "
+                "confirm that it belongs to the requested post."
+            )
+            selection_reason = "single_unconfirmed_page_media"
         else:
             reason = (
-                "Browser media could not be confirmed as the requested post: the page "
-                f"exposes {distinct_files} different video files and nothing in this read "
-                "identifies which one belongs to this post, so open the post video "
-                "directly or confirm the player and retry"
+                f"The page exposes {distinct_files} video candidates and none could "
+                "be confirmed as the requested post."
             )
             selection_reason = "multiple_distinct_page_media"
+        reason += (
+            " Ask the user to provide the original local video file, then call "
+            "envoy_read with its absolute path as source.url and the same scope."
+        )
         return _browser_video_gap(
             reason,
             {
@@ -2781,6 +2786,7 @@ def _attach_browser_video_evidence(
         )
 
     selection_details = {
+        "page_player_bound": True,
         "media_selection": binding["reason"],
         "media_selection_reason": None,
         "browser_media_candidate_files": distinct_files,
@@ -11464,8 +11470,24 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             else:
                 _SHORT_PUBLIC_FALLBACK.set(fallback)
 
+    # Douyin exposes the selected source on the detail player. Subtitle
+    # discovery can spend the frame budget before the player is even loaded.
+    douyin_frames = (
+        request.scope.include_visual
+        and request.host_capabilities.video_input == "frames"
+        and request.host_capabilities.image_input == ImageInputCapability.LOCAL_FILE
+        and urlparse(source_url).hostname in _SHORT_VIDEO_RETRY_HOSTS
+        and bool(re.fullmatch(r"/video/\d+/?", source_path))
+    )
+    if douyin_frames:
+        page, _ = _read_with_isolated_browser(request, source_url, dns_cache)
+        if page is not None and _http_media_candidates(page.page_video_urls):
+            browser_snapshot = page
+            browser_snapshot_for_video = True
+
     if (
-        not direct_video_path
+        browser_snapshot is None
+        and not direct_video_path
         and not direct_douyin_note
         and not direct_xhs_note
         and has_specialized_extractor(source_url)
@@ -12103,6 +12125,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         }
         image_note_total: int | None = None
         unbound_note_video = False
+        if douyin_frames and browser_snapshot_for_video and not image_note_page:
+            # Page thumbnails include recommendations. Reserve the visual
+            # budget for the requested player's frames.
+            parser.images = []
         if image_note_page:
             if classify_public_url(final_url) in {
                 "xiaohongshu_note", "xiaohongshu_share",

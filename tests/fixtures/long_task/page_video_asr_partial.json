@@ -1524,6 +1524,7 @@
           "Visual frames were requested but the host did not declare video_input=frames and image_input=local_file; send host_capabilities {video_input: frames, image_input: local_file} to receive frames"
         ],
         "details": {
+          "page_player_bound": true,
           "media_selection": "single_player",
           "media_selection_reason": null,
           "browser_media_candidate_files": 1,
@@ -1603,9 +1604,9 @@
   "_provenance": {
     "kind": "captured_shape",
     "signal": "synthetic",
-    "commit": "3588fc0d",
+    "commit": "9149bc6",
     "source": "tests/fixtures/long_task/capture_receipts.py::test_capture_page_video_asr_partial",
-    "generated_at": "2026-12-05",
+    "generated_at": "2026-12-12",
     "replaced_call": "reader.transcribe_audio_file (inside the page-video evidence path) plus the page media probe and duration probe",
     "fake_output": "{\"status\": \"partial\", ...} part of the same fake as video_asr_partial, fed through the page evidence builder instead of the direct-video path",
     "proof_scope": "proves the checkpoint fold of the only reader dialect that carries transcript_processed_until_seconds / transcript_delivered_until_seconds / transcript_unprocessed_seconds; does not prove page-level video extraction against a live site, transcription quality, or that the delivered-text cutoff equals the transcription cursor",

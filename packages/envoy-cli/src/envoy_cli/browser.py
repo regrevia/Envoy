@@ -1368,6 +1368,10 @@ def _capture(
         # yet; without this window the capture records `blob:` internals only.
         page_video_urls = tuple(_await_page_video_url(page) or page_video_urls)
     media_urls = tuple(dict.fromkeys([*page_video_urls, *_captured_media_urls(page)]))
+    if len(page_video_urls) > 1:
+        current = _douyin_detail_source(page, source_url)
+        if current in page_video_urls:
+            page_video_urls = (current,)
     return BrowserPage(
         url=str(page.url or source_url),
         title=title,
@@ -1377,6 +1381,40 @@ def _capture(
         page_video_urls=page_video_urls,
         screenshot_path=_page_screenshot(page, source_url) if capture_screenshot else "",
     )
+
+
+def _douyin_detail_source(page, source_url: str) -> str | None:
+    """Only the mounted detail player can disambiguate alternate CDN sources."""
+    landed = urlparse(str(page.url))
+    if landed.hostname not in {"www.douyin.com", "douyin.com"}:
+        return None
+    work = re.fullmatch(r"/video/(\d+)/?", landed.path)
+    if not work:
+        return None
+    original = urlparse(source_url)
+    requested = re.fullmatch(r"/video/(\d+)/?", original.path)
+    if requested and requested[1] != work[1]:
+        return None
+    try:
+        current = page.evaluate(
+            """() => {
+                const players = document.querySelectorAll(
+                    '[data-e2e="video-detail"] [data-e2e="player-container"] video'
+                );
+                if (players.length !== 1) return null;
+                const player = players[0];
+                const rect = player.getBoundingClientRect();
+                if (player.readyState < 2 || !player.videoWidth || !rect.width || !rect.height ||
+                    rect.bottom <= 0 || rect.top >= innerHeight ||
+                    rect.right <= 0 || rect.left >= innerWidth) return null;
+                return player.currentSrc;
+            }"""
+        )
+    except Exception:
+        return None
+    if isinstance(current, str) and _is_http_media_url(current) and not _is_preview_media_url(current):
+        return current
+    return None
 
 
 def _page_video_urls(page) -> list[str]:

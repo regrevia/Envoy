@@ -741,3 +741,61 @@ def test_browser_media_download_budget_excludes_probe_spend(monkeypatch):
     )
 
     assert captured["max_download_bytes"] == 60_000
+
+
+def test_one_confirmed_file_and_an_unprobed_alternative_need_clear_handoff(monkeypatch):
+    request = _request("one-unconfirmed", include_visual=True, video_input="frames")
+    _bind_identities(monkeypatch, {CURRENT_CLIP: ("aaa", "video/mp4", 1000000)})
+    monkeypatch.setattr(reader, "download_video_for_frames", lambda *a, **kw: pytest.fail("unbound"))
+    response = reader._attach_browser_video_evidence(
+        request, PAGE_URL, [CURRENT_CLIP, RECOMMENDED_CLIP], _empty_response(request),
+        bound_media_urls=[CURRENT_CLIP, RECOMMENDED_CLIP],
+    )
+    details = _video_details(response)
+    assert details["browser_media_candidate_files"] == 1
+    assert details["media_selection_reason"] == "single_unconfirmed_page_media"
+    assert details["page_player_bound"] is False
+    assert response.needs[0].reason in _unresolved(response)
+    assert "local video file" in response.needs[0].reason
+    assert "several" not in response.model_dump_json()
+    assert CURRENT_CLIP not in response.model_dump_json()
+
+
+@pytest.mark.parametrize("current,expected", [
+    (CURRENT_CLIP, (CURRENT_CLIP,)),
+    (None, (CURRENT_CLIP, RECOMMENDED_CLIP)),
+    ("blob:https://www.douyin.com/abc", (CURRENT_CLIP, RECOMMENDED_CLIP)),
+    ("https://cdn.example.test/unseen.mp4", (CURRENT_CLIP, RECOMMENDED_CLIP)),
+])
+def test_douyin_capture_only_narrows_to_an_observed_detail_source(monkeypatch, current, expected):
+    page = types.SimpleNamespace(url=PAGE_URL, content=lambda: "", evaluate=lambda script: current)
+    monkeypatch.setattr(browser, "_load_visible_content", lambda *a, **kw: ("title", "caption"))
+    monkeypatch.setattr(browser, "_credential_form_present", lambda *a: False)
+    monkeypatch.setattr(browser, "_page_video_urls", lambda page: [CURRENT_CLIP, RECOMMENDED_CLIP])
+    snapshot = browser._capture(page, PAGE_URL)
+    assert snapshot.page_video_urls == expected
+    assert snapshot.media_urls == (CURRENT_CLIP, RECOMMENDED_CLIP)
+    assert browser._douyin_detail_source(page, PAGE_URL.replace(WORK_ID, "123456789")) is None
+
+
+def test_douyin_frame_request_uses_detail_player_before_subtitle_discovery(monkeypatch):
+    request = _request("detail-frames", include_visual=True, video_input="frames")
+    page = browser.BrowserPage(
+        url=PAGE_URL, title="Clip", text="A long caption " * 40,
+        html="<html><title>Clip</title><body>" + "A long caption " * 40
+        + '<img src="https://cdn.example.test/recommendation.jpg"></body></html>',
+        media_urls=(CURRENT_CLIP, RECOMMENDED_CLIP), page_video_urls=(CURRENT_CLIP,),
+    )
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *a, **kw: True)
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *a: (page, None))
+    monkeypatch.setattr(reader, "extract_public_subtitles", lambda *a, **kw: pytest.fail("subtitle probe"))
+    captured = []
+
+    def attach(request, url, urls, response, *, bound_media_urls):
+        captured.extend(bound_media_urls)
+        return response
+
+    monkeypatch.setattr(reader, "_attach_browser_video_evidence", attach)
+    response = reader.read_public_page(request)
+    assert captured == [CURRENT_CLIP]
+    assert not any(block.kind == MaterialKind.IMAGE for block in response.blocks)
