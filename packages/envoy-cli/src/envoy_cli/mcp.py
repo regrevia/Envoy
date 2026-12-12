@@ -145,9 +145,8 @@ _READ_VISUAL_PROPERTIES = {
         "type": "object",
         "additionalProperties": True,
         "description": (
-            "What this host can consume. Video frames are extracted only when "
-            "video_input='frames' and image_input='local_file'; without them the "
-            "read still returns subtitles or ASR but delivers no images."
+            "Use video_input='native' for host video inspection, 'none' for transcripts, "
+            "or 'frames' with image_input='local_file' and include_visual=true for samples."
         ),
         "properties": {
             "video_input": {
@@ -175,7 +174,7 @@ _READ_VISUAL_PROPERTIES = {
             "raw_media": {
                 "type": "string",
                 "enum": ["ephemeral", "session", "persistent"],
-                "default": "ephemeral",
+                "default": "session",
             },
             "derived_ttl_seconds": {
                 "type": "integer",
@@ -617,6 +616,8 @@ TOOLS = [
             "those observations plus text evidence. Report any "
             "uninspected resources; do not repeat envoy_read merely to clear the "
             "original status, and sparse frames never imply full-video coverage. "
+            "For whole-video requests, set host_capabilities.video_input='native' "
+            "if the host can inspect video. Follow inspect_video with the host video tool. "
             "An HTTP(S) source explicitly marked kind:'video' requests local "
             "sampled frames by default. Set include_visual:false for transcript "
             "only. Other sources only get local video frames when the request "
@@ -1329,6 +1330,8 @@ def _needs_lines(
         path = str(delivery.get("path") or "") if isinstance(delivery, dict) else ""
         if path:
             note += f" · path {path}"
+        elif "inspect_video" in action_types and isinstance(delivery, dict) and delivery.get("uri"):
+            note += f" · URI {delivery['uri']}"
         lines.append(note)
     if not resources:
         for resource_id in resource_ids[:8]:
@@ -1342,7 +1345,7 @@ def _needs_lines(
                 f'source_block_id={block_id} session_id={session_id} '
                 'observation="<what you saw>"'
             )
-    if any(
+    if "inspect_video" not in action_types and any(
         isinstance(resource.get("delivery"), dict) and resource["delivery"].get("path")
         for resource in resources
     ):
@@ -1364,7 +1367,10 @@ def _needs_lines(
         "then answer from those observations; do not repeat envoy_read merely to clear "
         "the original needs_host status"
     )
-    lines.append("report uninspected frames and do not imply full-video coverage")
+    if "inspect_video" in action_types:
+        lines.append("report the time ranges actually inspected and any gaps")
+    else:
+        lines.append("report uninspected frames and do not imply full-video coverage")
     return lines
 
 
@@ -2143,7 +2149,6 @@ _VISUAL_BLOCK_KINDS = frozenset({
     "visual", "image", "images", "frame", "frames", "video_frame", "screenshot",
     "visual_observation",
 })
-_VIDEO_INPUT_RANK = {"none": 0, "native": 1, "frames": 2}
 _IMAGE_INPUT_RANK = {"none": 0, "uri": 1, "local_file": 2}
 
 
@@ -2225,9 +2230,9 @@ def _retained_needs_cover(have: dict, need: dict) -> bool:
         return False
     if need.get("include_visual") and not have.get("include_visual"):
         return False
-    if _VIDEO_INPUT_RANK.get(need.get("video_input"), 0) > _VIDEO_INPUT_RANK.get(
-        have.get("video_input"), 0
-    ):
+    if "native" in (need.get("video_input"), have.get("video_input")):
+        return False  # A leased file can expire, and frames cannot substitute for it.
+    if need.get("video_input") == "frames" and have.get("video_input") != "frames":
         return False
     if _IMAGE_INPUT_RANK.get(need.get("image_input"), 0) > _IMAGE_INPUT_RANK.get(
         have.get("image_input"), 0

@@ -90,7 +90,7 @@ separate them, including the ones that must reach a sibling instead.
 | --- | --- |
 | Text pasted, passage quoted, or one fact the quote already answers | Answer directly, no tool. |
 | Link only edited, shortened, cited, or opened later by a human | Answer directly, no tool. |
-| Video or audio: transcript, timeline, frames | `envoy_read`. |
+| Video or audio: native video, transcript, timeline, frames | `envoy_read`. |
 | Long article, report, PDF, or image post | `envoy_read`. |
 | Platform page needing scroll, cookies, or login: douyin.com, xiaohongshu.com, xhslink.com, bilibili.com, mp.weixin.qq.com, weibo.com | `envoy_read`; a plain fetch is known to fail there. |
 | GitHub repo, tree, blob, commit, pull, or issue: `github.com/{owner}/{repo}`, `/tree/{ref}/{path}`, `/blob/{ref}/{path}#L10-L20`, `/commit/{sha}` | `envoy_read` takes the GitHub API path, no browser: repo tree, a file's bytes for a line range with its path, commit SHA, and content hash, the commit diff and stats, the PR or issue body and comments. A truncated tree or an unfetched file or review is named in `coverage.unresolved`; a permission 403 asks for access, a quota 403 gives the reset time. |
@@ -294,7 +294,7 @@ The request must include:
 - optionally `video_subtitle_language` as a BCP-47-like language tag when a
   platform extractor exposes public subtitle tracks; Envoy extracts timed
   captions without downloading the video or calling an analysis model
-- for video-content questions, send one request with all of
+- for sampled frames, send one request with all of
   `scope.include_visual: true`,
   `host_capabilities.video_input: "frames"`, and
   `host_capabilities.image_input: "local_file"`; Envoy then extracts a bounded,
@@ -641,12 +641,18 @@ approximately four ASCII characters per token and one token per non-ASCII code
 point. They exclude protocol/JSON and tool-envelope overhead, and are
 scheduling guardrails rather than exact model input usage or provider billing.
 
-If the host advertises `host_capabilities.video_input: "native"` and the source
-resolves to a public direct video file, Envoy may return `needs_host` with an
-`inspect_video` need and source URI. The host model then decides how to inspect
-and answer; Envoy does not prescribe a summary format. Do not infer native video
-support from image input, and do not forward signed or credential-bearing media
-URLs. A normal platform watch page is not the same as a direct media resource.
+Choose video input by the user's request and the tools actually available:
+- For transcripts, quotes or subtitles, set `host_capabilities.video_input: "none"`.
+- For the video itself, motion or continuous audiovisual context, prefer
+  `host_capabilities.video_input: "native"` when the host can inspect the
+  source. On `needs_host` / `inspect_video`, open the public URI or leased
+  local file with the host video tool. For an `envoy-local-video:` identifier,
+  reuse the user's original file path. Inspect the requested time range before
+  answering. A file handoff alone proves no viewing or full coverage.
+- For sampled frames or hosts without video tools, request frames as below.
+  Disclose sampling. If the user requires the full video, report any access
+  limit instead of silently substituting frames or a transcript.
+Never infer video support from a model name or forward signed media URLs.
 
 When text coverage includes `goal_candidates`, prefer a candidate offset that
 matches the user's goal and is outside an already returned range. Do not treat
@@ -691,7 +697,7 @@ explicitly prepare `large-v3` if storage, memory, and processing time permit:
 transcript and preserve uncertain terms as uncertain rather than silently
 rewriting the transcript. No model guarantees correct domain terminology.
 
-When the user's goal depends on video pixels, request
+For sampled visual evidence, request
 `scope.include_visual: true` with `host_capabilities.video_input: "frames"` and
 `host_capabilities.image_input: "local_file"` in the same call. Envoy then
 downloads within the declared budget, probes duration locally if extractor
@@ -736,7 +742,8 @@ Pass the absolute path or file URI to `envoy_read` for PDFs, Word documents (DOC
 
 ### Local Video Files
 
-When the user provides a local video or audio file, call `envoy_read` with
+For local video, choose native input as above when appropriate.
+For a local video or audio file, call `envoy_read` with
 `source.url` set to the absolute path or a `file://` URL; the `full` toolset
 also exposes `envoy_read_local_video`, and CLI-only flows can send an `envoy.read/1` request to
 `envoy read-local-video --request-json -` with the local file in the top-level
@@ -752,7 +759,7 @@ content hash and filename instead of exposing its absolute path. If Whisper is
 unavailable, report the capability gap; frame-only inspection is available when
 explicitly requested and the host supports it.
 
-Read the transcript first: it is the cheap answer. A minutes-long talk comes
+For spoken content, read the transcript first. A minutes-long talk comes
 back as one text block of `[mm:ss.000]` cues, costing tokens in proportion to
 how much is spoken, not to how many frames a video has. Measured: an 11 MB,
 279-second lecture returns a 1,216-character transcript — about 1.2k tokens
@@ -895,7 +902,7 @@ not by assumptions about a URL's host. It reads public static HTML, PDF text
 layers, text documents, and can hand direct images to a capable host. Dynamic
 public HTML pages use the isolated browser fallback when Playwright and
 Chromium are installed. Video support is conditional: public timed subtitles,
-optional local ASR, public direct-video handoff to native-video hosts, and
+optional local ASR, native video handoff, and
 budgeted frame handoff to frame-capable hosts. Browser and media requests use
 the machine's configured trusted HTTP(S) proxy when available. Never discover,
 download, or use public proxies. For HTTP 404 or network failure, use the returned

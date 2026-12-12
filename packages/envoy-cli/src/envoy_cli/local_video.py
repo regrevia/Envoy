@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 from pathlib import Path
 from urllib.parse import quote
 
 from envoy_core.schemas.read_v1 import (
     CoverageItem,
     ErrorCode,
+    HostDelivery,
     LocalVideoReadRequest,
     ReadRequest,
     ReadResponse,
@@ -101,6 +103,11 @@ def _process_local_video(
                 request,
                 ErrorCode.UNSUPPORTED_SOURCE,
                 "The selected local file does not contain an audio or video stream",
+            )
+        if "video" in streams and request.host_capabilities.video_input == "native":
+            return reader._native_video_response(
+                request, source_url, mimetypes.guess_type(path.name)[0] or "video/mp4",
+                HostDelivery(type="uri", uri=source_url),
             )
         duration = probe_media_duration(
             path,

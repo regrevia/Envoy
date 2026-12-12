@@ -65,6 +65,7 @@ from .media import (
     optional_interprocess_lock,
     media_runtime_status,
     probe_media_duration,
+    probe_media_streams,
     transcribe_audio_file,
 )
 from .ocr import (
@@ -2644,7 +2645,10 @@ def _attach_browser_video_evidence(
     # A retention policy must never by itself cause a download: keeping media
     # is only meaningful for bytes this read already needed, and only an
     # explicit persistent request makes the file itself the deliverable.
-    if not asr_ready and not frame_enabled and not deliver_media_only:
+    native = request.host_capabilities.video_input == "native"
+    if native and not keep_media:
+        return _native_lease_required(request)
+    if not native and not asr_ready and not frame_enabled and not deliver_media_only:
         # Nothing in this response would consume the media, so do not spend the
         # probe requests or the download only to report that ASR cannot run.
         visual_requirement = None
@@ -2885,6 +2889,10 @@ def _attach_browser_video_evidence(
                     pass  # fall back to the temporary copy for this read
             if not video_path.is_file() or video_path.stat().st_size <= 0:
                 raise MediaProcessingError("Browser video download did not produce a usable file")
+            if native:
+                if video_path.parent != media_dir or video_path.stat().st_size > download_budget:
+                    raise MediaProcessingError("Could not retain the requested video within budget")
+                return _native_file_response(request, source_url, video_path)
             duration = duration or float(downloaded.get("duration") or 0)
             if duration <= 0:
                 duration = probe_media_duration(
@@ -3640,6 +3648,11 @@ def _read_operation_result_is_cacheable(payload: dict) -> bool:
         response = ReadResponse.model_validate(payload)
     except (TypeError, ValueError):
         return True
+    if any(
+        item.delivery.type == "local_file" and item.mime_type.startswith("video/")
+        for item in response.resources
+    ):
+        return False
     retryable_codes = {
         ErrorCode.NETWORK_ERROR,
         ErrorCode.SOURCE_UNAVAILABLE,
@@ -10672,6 +10685,70 @@ def _read_video_source(request: ReadRequest, source: dict) -> ReadResponse:
             ErrorCode.MISSING_CAPABILITY,
             "This media URL has signed or unknown query parameters and cannot be sent to the host model",
         )
+    return _native_video_response(
+        request, source_url, str(source["mime_type"]),
+        HostDelivery(type="uri", uri=source_url), title=source.get("title"),
+    )
+
+
+def _native_lease_required(request: ReadRequest) -> ReadResponse:
+    return _blocked(
+        request, ErrorCode.MISSING_CAPABILITY,
+        "Native platform video needs a temporary file. Use session retention or request frames.",
+    )
+
+
+def _native_file_response(request: ReadRequest, source_url: str, path: Path) -> ReadResponse:
+    expires = _media_deadline_iso(path.parent)
+    if not expires or "video" not in probe_media_streams(
+        path, max_work_seconds=_remaining_work_seconds(request)
+    ):
+        raise MediaProcessingError("No leased video stream is available")
+    return _native_video_response(
+        request, _redact_url(source_url), mimetypes.guess_type(path.name)[0] or "video/mp4",
+        HostDelivery(type="local_file", path=str(path)), expires_at=expires,
+    )
+
+
+def _native_platform_video(request: ReadRequest, source_url: str) -> ReadResponse:
+    if request.retention.raw_media == "ephemeral" or MEDIA_RETENTION_SECONDS <= 0:
+        return _native_lease_required(request)
+    try:
+        root = _material_root()
+        with tempfile.TemporaryDirectory(dir=root) as staging:
+            downloaded = download_video_for_frames(
+                source_url, staging, max_download_bytes=request.budget.max_download_bytes,
+                max_work_seconds=_remaining_work_seconds(request),
+            )
+            path = Path(downloaded["path"])
+            if path.is_symlink() or path.resolve().parent != Path(staging).resolve() or not path.is_file():
+                raise MediaProcessingError("Invalid video download")
+            if path.stat().st_size > request.budget.max_download_bytes:
+                raise MediaBudgetExceeded("Video exceeds max_download_bytes")
+            directory = Path(tempfile.mkdtemp(prefix="video-mat-", dir=root))
+            ttl = min(request.retention.derived_ttl_seconds or MEDIA_RETENTION_SECONDS, MEDIA_RETENTION_SECONDS)
+            _write_media_deadline(directory, ttl)
+            try:
+                return _native_file_response(request, source_url, path.replace(directory / path.name))
+            except Exception:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
+    except (MediaBudgetExceeded, TimeoutError):
+        return _blocked(request, ErrorCode.BUDGET_EXCEEDED, "Native video exceeded the download or time budget")
+    except MediaCapabilityMissing:
+        return _blocked(request, ErrorCode.MISSING_CAPABILITY, "Native platform video requires yt-dlp and FFprobe")
+    except (MediaProcessingError, OSError):
+        return _blocked(
+            request, ErrorCode.SOURCE_UNAVAILABLE,
+            "Could not obtain a single playable video. Try subtitles or frames if suitable.",
+        )
+
+
+def _native_video_response(
+    request: ReadRequest, source_url: str, mime_type: str, delivery: HostDelivery,
+    *, expires_at: str | None = None, title: str | None = None,
+) -> ReadResponse:
+    local_input = source_url.startswith("envoy-local-video:")
     resource_id = f"resource-{hashlib.sha256(source_url.encode()).hexdigest()[:16]}"
     source_revision = _url_basis_revision("video", source_url)
     material_id = _material_id(
@@ -10686,7 +10763,7 @@ def _read_video_source(request: ReadRequest, source: dict) -> ReadResponse:
                 "source_revision": source_revision,
                 "session_id": request.session_id,
                 "text": "",
-                "title_text": request.source.label or source.get("title") or Path(urlparse(source_url).path).name or "Video",
+                "title_text": request.source.label or title or Path(urlparse(source_url).path).name or "Video",
                 "visual_resources": [{
                     "resource_id": resource_id,
                     "source_block_id": block_id,
@@ -10721,32 +10798,34 @@ def _read_video_source(request: ReadRequest, source: dict) -> ReadResponse:
             content=VideoContent(
                 type="video",
                 resource_id=resource_id,
-                alt_text=request.goal or request.source.label or source.get("title") or "Source video",
-                mime_type=str(source["mime_type"]),
+                alt_text=request.goal or request.source.label or title or "Source video",
+                mime_type=mime_type,
             ),
             origin=MaterialOrigin.SOURCE_VIDEO,
             locator=WebLocator(
                 type="web",
                 source_url=source_url,
                 block_id=block_id,
-                quote=request.goal[:MAX_LOCATOR_QUOTE_CHARS] or "Direct video source",
+                quote=request.goal[:MAX_LOCATOR_QUOTE_CHARS] or "Video source",
             ),
             order=0,
         )],
         resources=[ResourceRef(
             resource_id=resource_id,
-            mime_type=str(source["mime_type"]),
-            delivery=HostDelivery(type="uri", uri=source_url),
+            mime_type=mime_type,
+            delivery=delivery,
+            expires_at=expires_at,
             delivery_evidence="unverified",
         )],
         needs=[Need(
             action_id="inspect-video-0001",
             type="inspect_video",
-            purpose=request.goal or "Inspect the direct video",
+            purpose=request.goal or "Inspect the video",
             resource_ids=[resource_id],
             source_block_ids=[block_id],
             reason=(
-                "The host advertises native video input; Envoy passes through this public source without local model processing."
+                "Use the original user-selected file path. The local URI identifies the input only."
+                if local_input else "Inspect the delivered video with the host video tool before answering."
             ),
             max_resources=1,
         )],
@@ -10759,8 +10838,8 @@ def _read_video_source(request: ReadRequest, source: dict) -> ReadResponse:
                 extraction="unknown",
                 unresolved=["Video interpretation is delegated to the host model"],
                 details={
-                    "mime_type": source["mime_type"],
-                    "processing": "host_native_page" if source.get("source_type") == "platform_page" else "host_native",
+                    "mime_type": mime_type,
+                    "processing": "host_native",
                 },
             )
         }),
@@ -10768,7 +10847,7 @@ def _read_video_source(request: ReadRequest, source: dict) -> ReadResponse:
 
 
 def _read_video_media_url(request: ReadRequest, media_source: dict) -> ReadResponse:
-    if request.host_capabilities.video_input == "native" and not request.scope.include_visual:
+    if request.host_capabilities.video_input == "native":
         return _read_video_source(request, media_source)
     media_url = str(media_source["url"])
     try:
@@ -10806,8 +10885,6 @@ def _read_video_media_url(request: ReadRequest, media_source: dict) -> ReadRespo
                 [f"Local speech extraction is unavailable ({exc})"],
             )
             return _attach_video_frames(request, media_url, frame_base)
-        if request.host_capabilities.video_input == "native":
-            return _read_video_source(request, media_source)
         return _blocked(
             request,
             ErrorCode.MISSING_CAPABILITY,
@@ -11427,7 +11504,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
     direct_xhs_note = classify_public_url(source_url) in {
         "xiaohongshu_note", "xiaohongshu_share",
     }
-    media_first = _should_read_media_first(source_url, bool(request.scope.include_visual))
+    native = request.host_capabilities.video_input == "native"
+    media_first = _should_read_media_first(
+        source_url, request.scope.include_visual or (native and request.source.kind.value == "video")
+    )
     if not request.scope.include_visual and looks_like_feed_url(source_url):
         try:
             feed = fetch_feed(
@@ -11441,7 +11521,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         if feed is not None:
             return _public_api_fallback_response(request, source_url, feed)
 
-    if not request.scope.include_visual:
+    if not native and not request.scope.include_visual:
         try:
             fallback = public_api_fallback(
                 source_url,
@@ -11472,18 +11552,29 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
 
     # Douyin exposes the selected source on the detail player. Subtitle
     # discovery can spend the frame budget before the player is even loaded.
-    douyin_frames = (
-        request.scope.include_visual
-        and request.host_capabilities.video_input == "frames"
-        and request.host_capabilities.image_input == ImageInputCapability.LOCAL_FILE
+    douyin_player = (
+        (native or (
+            request.scope.include_visual
+            and request.host_capabilities.video_input == "frames"
+            and request.host_capabilities.image_input == ImageInputCapability.LOCAL_FILE
+        ))
         and urlparse(source_url).hostname in _SHORT_VIDEO_RETRY_HOSTS
         and bool(re.fullmatch(r"/video/\d+/?", source_path))
     )
-    if douyin_frames:
-        page, _ = _read_with_isolated_browser(request, source_url, dns_cache)
+    if douyin_player:
+        page, browser_error = _read_with_isolated_browser(request, source_url, dns_cache)
         if page is not None and _http_media_candidates(page.page_video_urls):
             browser_snapshot = page
             browser_snapshot_for_video = True
+        elif native:
+            if browser_error is not None:
+                code = _browser_read_failure_code(browser_error)
+                return _blocked(
+                    request, code, "The browser could not open the requested video",
+                    action_required=code in {ErrorCode.CHALLENGE_REQUIRED, ErrorCode.AUTH_REQUIRED},
+                    details=_browser_failure_details(browser_error),
+                )
+            return _blocked(request, ErrorCode.SOURCE_UNAVAILABLE, "No video bound to the requested player")
 
     if (
         browser_snapshot is None
@@ -11493,6 +11584,8 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         and has_specialized_extractor(source_url)
         and media_first
     ):
+        if native:
+            return _native_platform_video(request, source_url)
         subtitle_result = extract_public_subtitles(
             source_url,
             preferred_language=request.video_subtitle_language,
@@ -12125,7 +12218,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         }
         image_note_total: int | None = None
         unbound_note_video = False
-        if douyin_frames and browser_snapshot_for_video and not image_note_page:
+        if douyin_player and browser_snapshot_for_video and not image_note_page:
             # Page thumbnails include recommendations. Reserve the visual
             # budget for the requested player's frames.
             parser.images = []

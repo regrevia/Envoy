@@ -799,3 +799,79 @@ def test_douyin_frame_request_uses_detail_player_before_subtitle_discovery(monke
     response = reader.read_public_page(request)
     assert captured == [CURRENT_CLIP]
     assert not any(block.kind == MaterialKind.IMAGE for block in response.blocks)
+
+
+def test_native_player_delivers_only_bound_video(monkeypatch, tmp_path):
+    request = _request("native-player", include_visual=True, video_input="native")
+    signed = CURRENT_CLIP + "?token=never-forward"
+    _bind_identities(monkeypatch, {signed: ("aaa", "video/mp4", 10)}, asr_ready=False)
+    downloaded = []
+    monkeypatch.setattr(reader, "_material_root", lambda: tmp_path)
+    monkeypatch.setattr(reader, "download_video_for_frames", _fake_download(tmp_path, downloaded))
+    monkeypatch.setattr(reader, "probe_media_streams", lambda *a, **k: {"video"})
+    response = reader._attach_browser_video_evidence(
+        request, PAGE_URL, [signed, RECOMMENDED_CLIP], _empty_response(request),
+        bound_media_urls=[signed],
+    )
+    assert downloaded == [signed]
+    assert response.result == ReadResult.NEEDS_HOST
+    assert response.needs[0].type == "inspect_video"
+    assert "never-forward" not in response.model_dump_json()
+    resource = response.resources[0]
+    assert resource.expires_at and Path(resource.delivery.path).read_bytes() == b"video"
+    assert not reader._read_operation_result_is_cacheable(response.model_dump(mode="json"))
+
+
+def test_native_platform_skips_subtitles_and_respects_lease(monkeypatch, tmp_path):
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+    request = ReadRequest.model_validate({
+        "request_id": "native-platform", "source": {"url": url, "kind": "video"},
+        "host_capabilities": {"video_input": "native"},
+    })
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *a, **k: True)
+    monkeypatch.setattr(reader, "_material_root", lambda: tmp_path)
+    monkeypatch.setattr(reader, "has_specialized_extractor", lambda url: True)
+    monkeypatch.setattr(reader, "public_api_fallback", lambda *a, **k: None)
+    monkeypatch.setattr(reader, "probe_media_streams", lambda *a, **k: {"video"})
+    monkeypatch.setattr(reader, "extract_public_subtitles", lambda *a, **k: pytest.fail("subtitle"))
+    downloaded = []
+
+    def download(source, folder, **kwargs):
+        return _fake_download(Path(folder), downloaded)(source)
+
+    monkeypatch.setattr(reader, "download_video_for_frames", download)
+    response = reader.read_public_page(request)
+    assert response.result == ReadResult.NEEDS_HOST
+    assert response.resources[0].delivery.type == "local_file"
+    assert Path(response.resources[0].delivery.path).is_file()
+    request.retention.raw_media = "ephemeral"
+    assert reader.read_public_page(request).result == ReadResult.BLOCKED
+    assert downloaded == [url]
+
+
+def test_native_local_reuses_original_input_without_disclosing_path(monkeypatch, tmp_path):
+    from envoy_cli import local_video, mcp
+    from envoy_core.schemas.read_v1 import LocalVideoReadRequest
+
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"video")
+    monkeypatch.setattr(local_video, "media_runtime_status", lambda: {"ffmpeg": True, "ffprobe": True})
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *a, **k: {"video"})
+    response = local_video.read_local_video(LocalVideoReadRequest(
+        request_id="native-local", path=str(path), host_capabilities={"video_input": "native"},
+    ))
+    assert response.result == ReadResult.NEEDS_HOST
+    assert response.resources[0].delivery.uri.startswith("envoy-local-video:")
+    assert str(tmp_path) not in response.model_dump_json()
+    assert "original user-selected file" in mcp._tool_content_text(mcp._read_payload(response), modern=True)
+    assert not mcp._retained_needs_cover({"video_input": "frames"}, {"video_input": "native"})
+
+
+def test_native_player_does_not_substitute_metadata(monkeypatch):
+    request = _request("native-no-player", include_visual=True, video_input="native")
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *a, **k: True)
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *a: (None, None))
+    monkeypatch.setattr(reader, "extract_public_subtitles", lambda *a, **k: pytest.fail("subtitle"))
+    response = reader.read_public_page(request)
+    assert response.result == ReadResult.BLOCKED
+    assert response.errors[0].code == ErrorCode.SOURCE_UNAVAILABLE

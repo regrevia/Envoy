@@ -55,13 +55,14 @@ requires visual inspection.
 `source_revision` identifies the fetched snapshot. A later read may produce a
 new revision; do not silently merge blocks from different revisions.
 
-For a public direct video URL, advertise
-`host_capabilities.video_input: "native"` only when the host can actually
-inspect video URIs. Envoy may then return `needs_host`, an `inspect_video`
-need, a `video` material block, and the direct media URI. This is a pass-through
-to the host model, not a claim that Envoy extracted subtitles, transcript, or
-frames. Platform watch pages and signed media URLs are not eligible for this
-handoff.
+For whole-video inspection, set `host_capabilities.video_input: "native"`
+only when the host can open the resource. On `needs_host` / `inspect_video`,
+use the host video tool with the public direct URI, the leased local file
+from a supported platform, or the original user-selected path for an
+`envoy-local-video:` identifier. A platform file is an available rendition
+within budget and expires at `resources[].expires_at`. Ephemeral retention
+prevents platform file handoff. Never forward signed media URLs. Report only
+the intervals actually inspected.
 
 ## Local ASR and frame handoff
 
