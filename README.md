@@ -326,3 +326,7 @@ The interface is at `http://127.0.0.1:8200`; `http://127.0.0.1:8140/api/v1/healt
 - [Sign-in QR handoff](docs/product/qr-signin-handoff.md)
 - [Changelog](CHANGELOG.md)
 - [Security and privacy](NOTICE)
+
+## 收录声明
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
