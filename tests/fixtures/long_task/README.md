@@ -3,7 +3,7 @@
 These four JSON files pin the **shape** of receipts the reader really produces for
 long audio/video material, and the checkpoint-v2 fold of that shape. They are not
 hand-written: each file is a dict produced by the real reader code path
-(`envoy_cli.reader`) driven against a pinned URL at git commit `419969f`.
+(`envoy_cli.reader`) driven against a pinned URL. Each file records its capture base commit.
 
 What is real and what is not:
 
@@ -27,15 +27,14 @@ interruption. Those need the acceptance run in
 
 ## Files as committed
 
-Bytes and SHA-256 are of the files on disk at commit `41f0536` (working tree,
-2026-11-14). Recompute before trusting this table; it is a snapshot, not a
-contract.
+The partial ASR receipts include `next_scope` for the remaining audio window.
+The table below records file sizes and hashes from the fixture guard.
 
 | file | bytes | sha256 |
 |---|---|---|
-| `video_asr_partial.json` | 10706 | `4c94f28e94954fb30ad6a2ec325e44fc3cdd0f89251f906c67889f165d6a4d8b` |
+| `video_asr_partial.json` | 10810 | `5c165d7fd35f0b0d53184751a86f129558a54bc07671d9ca0584bbc0655a179c` |
 | `video_asr_complete.json` | 10254 | `85360f866e41ae5c22865f994b0c19c8a78f97825b61ab8b1efc910a8712eb75` |
-| `page_video_asr_partial.json` | 43992 | `9696e14d019a9d5ae008cf205a302496c1374ddcfceda14fcd4301a0a1e12a74` |
+| `page_video_asr_partial.json` | 44081 | `b3dad9eb5fc899c8e9276620a538e7ef79052172e345f2ad87856bd3f0593e36` |
 | `video_subtitles.json` | 9328 | `84a4f0a249f55196588313f49264e020552491155237bc742ba2124250e18b8e` |
 
 This table is the output of the guard test, not a hand-maintained list:

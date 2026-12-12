@@ -144,6 +144,10 @@
           "asr_model": "base",
           "transcription_status": "partial",
           "processed_until_seconds": 120,
+          "next_scope": {
+            "start_seconds": 120,
+            "end_seconds": 3600
+          },
           "speech_seconds": 120.0,
           "speech_coverage": 1.0,
           "transcript_confidence": "normal"
@@ -187,9 +191,9 @@
   "_provenance": {
     "kind": "captured_shape",
     "signal": "synthetic",
-    "commit": "3588fc0d",
+    "commit": "9b153f6",
     "source": "tests/fixtures/long_task/capture_receipts.py::test_capture_video_asr_partial",
-    "generated_at": "2026-12-05",
+    "generated_at": "2026-12-12",
     "replaced_call": "reader.transcribe_audio_file",
     "fake_output": "{\"status\": \"partial\", \"language\": \"en\", \"model\": \"base\", \"elapsed_ms\": 200, \"next_seconds\": 120.0, \"segments\": 60 cues covering 0-120 s}",
     "proof_scope": "proves that a reader-shaped partial-ASR receipt folds into a media-pending checkpoint that is not finished and whose resume routing is a range read; does not prove transcription quality, cue timing, duplicate avoidance, or resume after a real process interruption",

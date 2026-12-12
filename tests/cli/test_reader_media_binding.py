@@ -396,7 +396,8 @@ def test_browser_asr_reports_processed_delivered_and_remaining_audio(monkeypatch
     assert "remains untranscribed" in unresolved.lower()
 
 
-def test_browser_asr_returns_the_processed_range_inside_a_partial_window(monkeypatch, tmp_path):
+@pytest.mark.parametrize("last_spoken", [150.0, 135.0, None])
+def test_browser_asr_returns_the_processed_range_inside_a_partial_window(monkeypatch, tmp_path, last_spoken):
     """A requested 120-180 s window reports both the window and the processed part."""
 
     request = ReadRequest.model_validate({
@@ -413,7 +414,7 @@ def test_browser_asr_returns_the_processed_range_inside_a_partial_window(monkeyp
     )
     _asr_ready(
         monkeypatch,
-        segments=[{"start": 120.0, "end": 150.0, "text": "窗口内的一段"}],
+        segments=[{"start": 120.0, "end": last_spoken, "text": "窗口内的一段"}] if last_spoken else [],
         duration=600.0,
         status="partial",
         next_seconds=150.0,
@@ -432,7 +433,13 @@ def test_browser_asr_returns_the_processed_range_inside_a_partial_window(monkeyp
     assert details["requested_start_seconds"] == pytest.approx(120.0)
     assert details["requested_end_seconds"] == pytest.approx(180.0)
     assert details["transcript_processed_until_seconds"] == pytest.approx(150.0)
-    assert details["transcript_delivered_until_seconds"] == pytest.approx(150.0)
+    assert details["transcript_delivered_until_seconds"] == last_spoken
+    assert details["transcript_unprocessed_seconds"] == 30
+    assert details["next_scope"] == {"start_seconds": 150, "end_seconds": 180}
+    from envoy_cli import mcp
+
+    text = mcp._tool_content_text(mcp._read_payload(response), modern=True)
+    assert "start_seconds=150.0 end_seconds=180.0" in text
 
 
 # ---------------------------------------------------------------------------
@@ -875,3 +882,19 @@ def test_native_player_does_not_substitute_metadata(monkeypatch):
     response = reader.read_public_page(request)
     assert response.result == ReadResult.BLOCKED
     assert response.errors[0].code == ErrorCode.SOURCE_UNAVAILABLE
+
+
+@pytest.mark.parametrize("cursor, available, expected_end", [
+    (120, True, None), (140, False, None), (None, True, None),
+    (140, True, 160), (160, True, None),
+])
+def test_resume_requires_progress_and_stays_inside_media(cursor, available, expected_end):
+    request = ReadRequest.model_validate({
+        "request_id": "bounded-resume", "source": {"url": PAGE_URL},
+        "scope": {"start_seconds": 120, "end_seconds": 180},
+    })
+    scope = reader._asr_next_scope(request, cursor, 160, available)
+    if expected_end:
+        assert scope == {"start_seconds": cursor, "end_seconds": expected_end}
+    else:
+        assert scope is None

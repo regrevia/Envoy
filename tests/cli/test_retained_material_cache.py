@@ -328,3 +328,21 @@ def test_a_human_action_is_never_rendered_as_a_runnable_command():
     assert text.startswith("Ask the user to do this")
     assert "Sign in once in a terminal" in text
     assert text.index("Ask the user to do this") < text.index("Sign in once")
+
+
+def test_partial_transcription_does_not_pin_a_retry(reads, capsys):
+    partial = _payload("mat-first", result="partial")
+    partial["coverage"]["modalities"]["video"] = {"details": {"transcription_status": "partial"}}
+    reads.payloads = [partial, _payload("mat-complete")]
+    url = "https://video.example.com/watch?v=a"
+    _read(reads, capsys, url)
+    assert _read(reads, capsys, url, request_id="again")["material_id"] == "mat-complete"
+
+
+def test_speech_only_followup_does_not_return_a_frame_handoff(reads, capsys):
+    reads.payloads = [_payload("mat-frames", frames=2, result="needs_host"), _payload("mat-speech")]
+    url = "https://video.example.com/watch?v=a"
+    _read(reads, capsys, url, include_visual=True,
+          host_capabilities={"video_input": "frames", "image_input": "local_file"})
+    speech = _read(reads, capsys, url, request_id="speech", host_capabilities={"video_input": "none"})
+    assert speech["material_id"] == "mat-speech"

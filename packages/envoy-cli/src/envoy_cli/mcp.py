@@ -616,8 +616,11 @@ TOOLS = [
             "those observations plus text evidence. Report any "
             "uninspected resources; do not repeat envoy_read merely to clear the "
             "original status, and sparse frames never imply full-video coverage. "
-            "For whole-video requests, set host_capabilities.video_input='native' "
-            "if the host can inspect video. Follow inspect_video with the host video tool. "
+            "Choose evidence from the user's goal without asking them to configure Envoy. "
+            "For speech use host_capabilities.video_input='none', for continuous motion "
+            "use 'native' if the host can open the video and follow inspect_video with "
+            "its video tool. For snapshots use frames. If more speech is needed, pass "
+            "coverage.modalities.video.details.next_scope as scope on the same source. "
             "An HTTP(S) source explicitly marked kind:'video' requests local "
             "sampled frames by default. Set include_visual:false for transcript "
             "only. Other sources only get local video frames when the request "
@@ -625,13 +628,8 @@ TOOLS = [
             "host_capabilities {video_input:'frames', image_input:'local_file'}. "
             "Use the returned frame files instead of opening the page in a "
             "separate browser view. retention {raw_media:'persistent'} keeps the "
-            "source file for later frame extraction. The returned text carries "
-            "`material_id`, `source_revision`, the block text, and the resource ids: "
-            "keep them. Both the content text and structuredContent carry the same "
-            "payload, because hosts disagree about which one reaches the model (DSH "
-            "reads only content text; Codex CLI and Claude Code read only "
-            "structuredContent), so neither field is a receipt-only view. Once a "
-            "source has been read, continue with "
+            "source file for later frame extraction. Keep material_id, source_revision "
+            "and resource ids from the text or structuredContent. Continue with "
             "envoy_search or envoy_expand on that material_id instead of reading "
             "the URL again; a repeated read can hit an auth wall or challenge, and "
             "Envoy then serves the material it already retained rather than "
@@ -979,6 +977,11 @@ def _action_text(action: dict) -> str:
         else:
             parts.append("Call envoy_auth with action 'open' and the source URL.")
     return " ".join(parts)
+
+
+def _video_details(payload: dict) -> dict:
+    video = ((payload.get("coverage") or {}).get("modalities") or {}).get("video") or {}
+    return video.get("details") or {}
 
 
 def _payload_visual_requirement(payload: dict) -> dict | None:
@@ -1691,6 +1694,15 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
         if resources:
             head += f" / {len(resources)} resources"
     lines = [head]
+    next_scope = _video_details(payload).get("next_scope")
+    if not next_scope and errors:
+        next_scope = (errors[0].get("details") or {}).get("next_scope")
+    if next_scope:
+        lines.append(
+            "If more audio is needed, continue envoy_read on the same source with "
+            f"start_seconds={next_scope['start_seconds']} end_seconds={next_scope['end_seconds']}. "
+            "Expand any truncated transcript separately."
+        )
 
     if needs:
         lines.extend(_needs_lines(needs, resources, material_id, session_id))
@@ -2232,7 +2244,7 @@ def _retained_needs_cover(have: dict, need: dict) -> bool:
         return False
     if "native" in (need.get("video_input"), have.get("video_input")):
         return False  # A leased file can expire, and frames cannot substitute for it.
-    if need.get("video_input") == "frames" and have.get("video_input") != "frames":
+    if need.get("video_input") != have.get("video_input"):
         return False
     if _IMAGE_INPUT_RANK.get(need.get("image_input"), 0) > _IMAGE_INPUT_RANK.get(
         have.get("image_input"), 0
@@ -2272,6 +2284,9 @@ def _remember_read(arguments: dict, payload: dict, compact: bool | None = None) 
     if not key or payload.get("result") not in _RETAINABLE_RESULTS:
         return
     if not payload.get("material_id"):
+        return
+    video = _video_details(payload)
+    if video.get("next_scope") or video.get("transcription_status") == "partial":
         return
     needs = _request_material_needs(arguments)
     existing = _RETAINED_READS.get(key)

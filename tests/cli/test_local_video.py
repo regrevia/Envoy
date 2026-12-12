@@ -480,3 +480,27 @@ def test_cli_observe_visual_rejects_credential_bearing_source_url(
     assert code == 1
     assert payload["error"] == "invalid_request"
     assert "credential-free" in payload["message"]
+
+
+def test_silent_video_skips_asr_and_reports_missing_track(tmp_path, monkeypatch):
+    from envoy_cli import local_video, mcp
+    from envoy_core.schemas.read_v1 import LocalVideoReadRequest
+
+    path = tmp_path / "silent.mp4"
+    path.write_bytes(b"silent")
+    monkeypatch.setenv("ENVOY_LOCAL_DATA_DIR", str(tmp_path / "materials"))
+    monkeypatch.setattr(local_video, "probe_media_streams", lambda *a, **k: {"video"})
+    monkeypatch.setattr(local_video, "probe_media_duration", lambda *a, **k: 12.0)
+    monkeypatch.setattr(local_video, "media_runtime_status", lambda: {
+        "ffmpeg": True, "ffprobe": True, "asr_installed": True, "asr_model_available": True,
+    })
+
+    def unexpected_asr(*args, **kwargs):
+        raise AssertionError("A video without audio cannot be transcribed")
+
+    monkeypatch.setattr(local_video, "transcribe_audio_file", unexpected_asr)
+    response = local_video.read_local_video(LocalVideoReadRequest(request_id="silent", path=str(path)))
+    assert response.result == ReadResult.PARTIAL
+    assert not response.errors
+    assert response.coverage.modalities["video"].details["no_audio_track"]
+    assert "no audio track" in mcp._tool_content_text(mcp._read_payload(response), modern=True)

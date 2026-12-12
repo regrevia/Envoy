@@ -82,7 +82,13 @@ envoy browser prune     # 回收旧版本浏览器下载（升级几次后缓存
 
 ## 怎么用
 
-对 AI 说：
+把链接或文件交给 AI，直接说你想知道什么。Agent 会按问题和可用工具选择读文字、查看画面或检查视频。
+
+- “这段访谈里，嘉宾为什么改了主意？给我时间点。”
+- “看看第 2 分钟的动作是怎么衔接的。”
+- “接着上次读到的地方，整理这份 PDF 剩下的章节。”
+
+需要更具体的交付格式时，可以这样说：
 
 > 把这条视频整理成知识库：`https://www.bilibili.com/video/BV...`
 >
@@ -244,7 +250,9 @@ Upgrading means running the same line again. Uninstall, mirrors, and each host's
 
 ### How to use it
 
-Start with a public talk, so the first read does not depend on a platform account:
+Share a link or file and ask the question. The agent chooses text, images or video based on the task and available tools. For example, ask when a speaker changed their mind, how a movement unfolds in the second minute, or where to resume a long PDF.
+
+For a specific output format, try this:
 
 > Read the first 10 minutes of this TED talk: `https://www.youtube.com/watch?v=iG9CE55wbtY`
 >

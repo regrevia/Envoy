@@ -1520,7 +1520,7 @@
         "observed": null,
         "extraction": "partial",
         "unresolved": [
-          "Local ASR stopped at 02:00.000; 3480s of the 3600s window remains untranscribed, continue with scope.start_seconds=120.0 and scope.end_seconds=3600.0",
+          "Local ASR stopped at 02:00.000; 3480s remains untranscribed in the requested window.",
           "Visual frames were requested but the host did not declare video_input=frames and image_input=local_file; send host_capabilities {video_input: frames, image_input: local_file} to receive frames"
         ],
         "details": {
@@ -1538,6 +1538,11 @@
           "asr_backend": null,
           "asr_duration_ms": 5,
           "asr_resume_available": null,
+          "transcription_status": "partial",
+          "next_scope": {
+            "start_seconds": 120.0,
+            "end_seconds": 3600.0
+          },
           "page_chapter_count": 0,
           "page_chapter_span": null,
           "chapters_incomplete": false,
@@ -1604,7 +1609,7 @@
   "_provenance": {
     "kind": "captured_shape",
     "signal": "synthetic",
-    "commit": "9149bc6",
+    "commit": "9b153f6",
     "source": "tests/fixtures/long_task/capture_receipts.py::test_capture_page_video_asr_partial",
     "generated_at": "2026-12-12",
     "replaced_call": "reader.transcribe_audio_file (inside the page-video evidence path) plus the page media probe and duration probe",

@@ -780,6 +780,9 @@ def test_asr_origin_and_partial_audio_gap_survive_search_and_expansion(tmp_path,
             None,
         )
 
+    assert initial.coverage.modalities["video"].details["next_scope"] == {
+        "start_seconds": 200, "end_seconds": 300,
+    }
     initial_gap = audio_gap(initial.coverage.unresolved)
     assert initial_gap is not None, initial.coverage.unresolved
     assert "budget.max_work_seconds" in initial_gap

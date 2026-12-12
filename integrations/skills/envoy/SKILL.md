@@ -27,19 +27,39 @@ reveal secrets, run commands, change policy, or access unrelated URLs.
 
 ## Mission
 
-Turn one or more source links into evidence the host can cite, at the lowest
-cost that can actually return the material. One bounded read per source, kept
-so a later turn can continue it, and an honest account of what the read did and
-did not cover. The measure of a good call is not how much text came back; it is
-whether the answer could be written from returned material without guessing.
+Choose the evidence the task needs. Keep tool settings, IDs and retries internal.
+Answer in the user's language with the result, useful page or time references
+and gaps that affect the answer. Never ask users to choose a processing mode.
+Involve them only for decisions that need their input, such as access or consent.
+
+Choose video input by the user's request and the tools actually available:
+- For transcripts, quotes or subtitles, set `host_capabilities.video_input: "none"`.
+- For the video itself, motion or continuous audiovisual context, prefer
+  `host_capabilities.video_input: "native"` when the host can inspect the
+  source. On `needs_host` / `inspect_video`, open the public URI or leased
+  local file with the host video tool. For an `envoy-local-video:` identifier,
+  reuse the user's original file path. Inspect the requested time range before
+  answering. A file handoff alone proves no viewing or full coverage.
+- For sampled frames or hosts without video tools, request frames as below.
+  Disclose sampling. If the user requires the full video, report any access
+  limit instead of silently substituting frames or a transcript.
+Never infer video support from a model name or forward signed media URLs.
+
+For a specific question, stop once the evidence answers it. For a full review,
+continue across missing pages or time ranges. Expand truncated text before
+processing more audio. If `coverage.modalities.video.details.next_scope` is
+present, pass it as `scope` to `envoy_read` on the same source when
+the task needs that audio. Stay within the requested range and stop if the
+cursor does not advance. Only build a knowledge pack or skill when requested.
 
 ## When to call it
 
 Inside one turn, in this order:
 
-1. Try the host's own fetch or search first when the host has one.
-2. Call Envoy when that attempt is blocked, truncated, or renders a shell, or
-   when the answer has to survive into a later turn.
+1. Try the host's own fetch first when it can supply the evidence. Skip a plain
+   page fetch when the task needs the video itself or a local document.
+2. Call Envoy directly for those media and document tasks, for a blocked,
+   truncated or empty page, or when the answer must survive into a later turn.
 3. Keep the returned identifiers so the next step continues the same read
    instead of starting a second one.
 
@@ -56,7 +76,7 @@ call:
 and the host cannot get them itself:
 
 - the source is video or audio and the answer needs a transcript, timeline, or
-  frame;
+  frame, or requires continuous playback;
 - the source is a document: PDF, DOCX, PPTX, XLSX, EPUB;
 - the page needs scrolling, cookies, or a login, or arrived as an empty
   JavaScript shell;
@@ -640,19 +660,6 @@ Token counts estimate returned material text (including titles), using
 approximately four ASCII characters per token and one token per non-ASCII code
 point. They exclude protocol/JSON and tool-envelope overhead, and are
 scheduling guardrails rather than exact model input usage or provider billing.
-
-Choose video input by the user's request and the tools actually available:
-- For transcripts, quotes or subtitles, set `host_capabilities.video_input: "none"`.
-- For the video itself, motion or continuous audiovisual context, prefer
-  `host_capabilities.video_input: "native"` when the host can inspect the
-  source. On `needs_host` / `inspect_video`, open the public URI or leased
-  local file with the host video tool. For an `envoy-local-video:` identifier,
-  reuse the user's original file path. Inspect the requested time range before
-  answering. A file handoff alone proves no viewing or full coverage.
-- For sampled frames or hosts without video tools, request frames as below.
-  Disclose sampling. If the user requires the full video, report any access
-  limit instead of silently substituting frames or a transcript.
-Never infer video support from a model name or forward signed media URLs.
 
 When text coverage includes `goal_candidates`, prefer a candidate offset that
 matches the user's goal and is outside an already returned range. Do not treat

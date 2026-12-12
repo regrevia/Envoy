@@ -2520,6 +2520,18 @@ def _is_site_document_candidate(media_url: str, page_url: str) -> bool:
     return media_path in {"", page_path}
 
 
+def _asr_next_scope(request: ReadRequest, cursor, duration, resume_available) -> dict | None:
+    """Only advance on confirmed audio progress within the requested window."""
+    if cursor is None or resume_available is False:
+        return None
+    end = request.scope.end_seconds or duration
+    if duration and end:
+        end = min(end, duration)
+    if end and (request.scope.start_seconds or 0) < cursor < end:
+        return {"start_seconds": cursor, "end_seconds": end}
+    return None
+
+
 def _attach_browser_video_evidence(
     request: ReadRequest,
     source_url: str,
@@ -3084,18 +3096,7 @@ def _attach_browser_video_evidence(
                 ))
             returned_segments = len(delivered_spans)
             segment_inventory = len(transcript_lines["spans"])
-            delivered_until = (
-                float(delivered_spans[-1]["end_seconds"])
-                if delivered_spans
-                else (
-                    float(asr_processed_until)
-                    if asr_processed_until is not None
-                    else None
-                )
-            )
-            continuation_start = (
-                float(delivered_spans[-1]["end_seconds"]) if delivered_spans else None
-            )
+            delivered_until = float(delivered_spans[-1]["end_seconds"]) if delivered_spans else None
             retention_available = request.retention.derived_ttl_seconds > 0
             continuation_available = (
                 delivery["response_partial"]
@@ -3111,32 +3112,24 @@ def _attach_browser_video_evidence(
                 unresolved.append(
                     f"ASR transcript was truncated by the {limiting}; "
                     f"{segment_inventory - returned_segments} later segment(s) remain "
-                    "undelivered, so continue with scope.start_seconds"
+                    "undelivered. Expand the retained transcript before continuing the audio."
+                    if continuation_available else
+                    f"ASR transcript was truncated by the {limiting}. Request a narrower time range."
                 )
             elif segment_inventory > returned_segments:
                 unresolved.append(
                     f"The transcript has {segment_inventory} segments but only the first "
-                    f"{returned_segments} are returned; continue after "
-                    f"{delivered_until:.1f}s with scope.start_seconds"
+                    f"{returned_segments} are returned. Request a narrower time range."
                 )
-            coverage_end = (
-                float(request.scope.end_seconds)
-                if request.scope.end_seconds is not None
-                else (float(duration) if duration else None)
-            )
+            next_scope = None
+            if asr_status == "partial":
+                next_scope = _asr_next_scope(request, asr_processed_until, duration, asr_resume_available)
             unprocessed_seconds = None
-            if (
-                asr_status == "partial"
-                and coverage_end is not None
-                and delivered_until is not None
-                and coverage_end > delivered_until
-            ):
-                unprocessed_seconds = coverage_end - delivered_until
+            if next_scope:
+                unprocessed_seconds = next_scope["end_seconds"] - asr_processed_until
                 unresolved.append(
-                    f"Local ASR stopped at {_format_video_time(delivered_until)}; "
-                    f"{unprocessed_seconds:.0f}s of the {coverage_end:.0f}s window "
-                    "remains untranscribed, continue with "
-                    f"scope.start_seconds={delivered_until} and scope.end_seconds={coverage_end}"
+                    f"Local ASR stopped at {_format_video_time(asr_processed_until)}; "
+                    f"{unprocessed_seconds:.0f}s remains untranscribed in the requested window."
                 )
 
             persisted_transcript = None
@@ -3185,6 +3178,8 @@ def _attach_browser_video_evidence(
                     "asr_backend": asr_backend,
                     "asr_duration_ms": asr_elapsed_ms,
                     "asr_resume_available": asr_resume_available,
+                    "transcription_status": asr_status,
+                    **({"next_scope": next_scope} if next_scope else {}),
                     "page_chapter_count": len(chapter_blocks),
                     "page_chapter_span": list(chapter_span) if chapter_span else None,
                     "chapters_incomplete": chapters_incomplete,
@@ -3203,7 +3198,7 @@ def _attach_browser_video_evidence(
                         else None
                     ),
                     "continuation_available": continuation_available,
-                    "transcript_continuation_start_seconds": continuation_start,
+                    "transcript_continuation_start_seconds": delivered_until,
                     "requested_start_seconds": request.scope.start_seconds,
                     "requested_end_seconds": request.scope.end_seconds,
                     **_token_budget_details(
@@ -3669,10 +3664,10 @@ def _read_operation_result_is_cacheable(payload: dict) -> bool:
             or error.code in retryable_codes
             for error in response.errors
         )
+    video = response.coverage.modalities.get("video")
+    if video and (video.details.get("transcription_status") == "partial" or video.details.get("next_scope")):
+        return False
     if response.result == ReadResult.PARTIAL:
-        video = response.coverage.modalities.get("video")
-        if video and video.details.get("transcription_status") == "partial":
-            return False
         # A partial read that stopped on authentication would replay the same
         # truncated result after the user signs in; keep it retryable instead.
         return not any(error.code in retryable_codes for error in response.errors)
@@ -9794,6 +9789,7 @@ def _video_subtitle_response(
     # and how to get the rest; "partial" on its own reads like the video only
     # had that much speech.
     transcript_limit_notes: list[str] = []
+    next_scope = None
     if transcript_processing_partial:
         duration_value = extracted.get("duration")
         if processed_until is not None:
@@ -9804,9 +9800,11 @@ def _video_subtitle_response(
             if isinstance(duration_value, (int, float)) and float(duration_value) > 0:
                 covered += f" of {_format_video_time(float(duration_value))}"
             covered += f" before budget.max_work_seconds={request.budget.max_work_seconds} ran out; later audio is untranscribed."
-            resume_end = requested_end or duration_value
-            if resume_end is not None and float(resume_end) > float(processed_until):
-                covered += f" Re-read with scope.start_seconds={processed_until} and scope.end_seconds={resume_end}."
+            next_scope = _asr_next_scope(
+                request, processed_until, duration_value, extracted.get("resume_available")
+            )
+            if next_scope:
+                covered += f" Re-read with scope.start_seconds={processed_until} and scope.end_seconds={next_scope['end_seconds']}."
             else:
                 covered += " Retry the same range with a larger work budget."
             transcript_limit_notes.append(covered)
@@ -9976,6 +9974,7 @@ def _video_subtitle_response(
                         "transcription_status": extracted.get("transcription_status") if is_asr else None,
                         **({"resume_available": extracted["resume_available"]} if is_asr and extracted.get("resume_available") is not None else {}),
                         "processed_until_seconds": extracted.get("processed_until_seconds") if is_asr else None,
+                        **({"next_scope": next_scope} if next_scope else {}),
                         "speech_seconds": round(speech_seconds, 3),
                         "speech_coverage": round(speech_ratio, 4),
                         "transcript_confidence": speech_confidence,

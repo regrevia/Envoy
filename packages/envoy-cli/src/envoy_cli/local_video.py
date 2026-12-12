@@ -128,7 +128,13 @@ def _process_local_video(
     unresolved = []
     code = ErrorCode.MISSING_CAPABILITY
     resume_details = {}
-    if runtime.get("asr_installed") and runtime.get("asr_model_available"):
+    if "audio" not in streams:
+        response = reader._video_frame_base_response(
+            request, source_url, path.name, duration,
+            ["This video has no audio track. There is no speech to transcribe."],
+            details={"no_audio_track": True},
+        )
+    elif runtime.get("asr_installed") and runtime.get("asr_model_available"):
         code = ErrorCode.EMPTY_CONTENT
         end = min(request.scope.end_seconds or duration, duration)
         try:
@@ -168,9 +174,9 @@ def _process_local_video(
             elif transcript.get("status") == "partial":
                 code = ErrorCode.BUDGET_EXCEEDED
                 unresolved.append("ASR work budget ended before speech was found; retry to resume from the checkpoint")
-                if cursor is not None and cursor < end:
-                    resume_details = {"processed_until_seconds": cursor,
-                                      "next_scope": {"start_seconds": cursor, "end_seconds": end}}
+                next_scope = reader._asr_next_scope(request, cursor, end, transcript.get("resume_available"))
+                if next_scope:
+                    resume_details = {"processed_until_seconds": cursor, "next_scope": next_scope}
             else:
                 unresolved.append("ASR completed without speech segments")
         except MediaNoSpeech as exc:
