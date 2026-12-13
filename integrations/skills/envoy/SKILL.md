@@ -52,6 +52,14 @@ present, pass it as `scope` to `envoy_read` on the same source when
 the task needs that audio. Stay within the requested range and stop if the
 cursor does not advance. Only build a knowledge pack or skill when requested.
 
+If a download stops, check `coverage.modalities.video.details.download_checkpoints`.
+Retry the same URL and media choice before expiry when useful. A saved part
+does not prove the server will resume. Keep download retries separate from
+audio time ranges. Respect ephemeral retention and stop on access barriers.
+
+For requested knowledge updates with two verified exports, see the incremental
+Cangjie instructions in `references/protocol.md`. Skip this for ordinary reads.
+
 ## When to call it
 
 Inside one turn, in this order:

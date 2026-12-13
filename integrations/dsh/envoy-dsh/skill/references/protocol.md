@@ -231,3 +231,19 @@ returned to the current host but are not persisted.
 For later questions, `mcp__envoy__envoy_visual_history` returns only stored observations,
 optionally filtered by resource ID and bounded by `max_items` and `max_chars`.
 Use this before asking the host to inspect the same image again.
+
+## Incremental Cangjie updates
+
+For a requested knowledge update with the evidence export and Cangjie
+extensions enabled, keep the previous pack intact and export the refreshed
+material to a new directory. Use the CLI with those paths:
+
+```sh
+envoy evidence export --material "$MATERIAL_ID" --out ./current
+envoy evidence cangjie --previous-pack ./previous --pack ./current --out ./update.md
+```
+
+Read only the added and modified passages for new claims. Review moved
+citations and affected units. A missing passage can reflect incomplete
+coverage. Verify before discarding any knowledge. Use a JSON output path for
+the full evidence and ID mapping. For an initial import omit `--previous-pack`.
