@@ -21,7 +21,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections import defaultdict, deque
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import evidence_pack
 
@@ -69,6 +71,8 @@ def _locator_kind(entry: dict) -> str:
 
 
 def _origin(entry: dict, metadata: dict) -> str:
+    if entry.get("origin") in {"asr", "ocr"}:
+        return "inferred"
     kind = _locator_kind(entry)
     if kind in _TIMED_KINDS and str(metadata.get("transcript_source") or "") == "asr":
         return "inferred"
@@ -84,7 +88,7 @@ def _coverage(pack: dict) -> dict:
     }
 
 
-def to_cangjie_material(pack_dir: str | Path) -> dict:
+def to_cangjie_material(pack_dir: str | Path, *, previous_pack: str | Path | None = None) -> dict:
     """Turn one verified pack into a Cangjie-shaped material document.
 
     Deliberately flat: segments in reading order, each with its original locator
@@ -104,12 +108,15 @@ def to_cangjie_material(pack_dir: str | Path) -> dict:
     metadata = _read_json(root / "source" / "metadata.json")
     coverage = _read_json(root / "coverage.json")
 
-    sections = {section.get("section_id"): section for section in document.get("sections") or []}
+    owners = {}
+    for section in document.get("sections") or []:
+        for evidence_id in section.get("evidence_ids") or []:
+            owners.setdefault(evidence_id, section.get("section_id"))
     section_ids = [section.get("section_id") for section in document.get("sections") or []]
     rank = {section_id: index for index, section_id in enumerate(section_ids)}
 
     segments: list[dict] = []
-    for entry in _read_index(root):
+    for position, entry in enumerate(_read_index(root)):
         evidence_id = str(entry.get("evidence_id") or "")
         relative = str(entry.get("file") or "")
         if not evidence_id or not relative:
@@ -122,12 +129,12 @@ def to_cangjie_material(pack_dir: str | Path) -> dict:
         # length of the quote itself, so the segment carries the quote, not the file
         # formatting. The digest still covers the file as written.
         text = raw[: int(entry.get("chars") or len(raw))] if entry.get("chars") else raw.rstrip("\n")
-        section_id = _owning_section(entry, sections)
+        section_id = owners.get(evidence_id)
         segments.append(
             {
                 "segment_id": evidence_id,
                 "section_id": section_id,
-                "order": (rank.get(section_id, len(rank)), int(entry.get("order") or 0)),
+                "order": (rank.get(section_id, len(rank)), int(entry.get("order", position))),
                 "text": text,
                 "locator": entry.get("locator"),
                 "locator_kind": _locator_kind(entry) or None,
@@ -140,7 +147,7 @@ def to_cangjie_material(pack_dir: str | Path) -> dict:
     for segment in segments:
         del segment["order"]
 
-    return {
+    result = {
         "schema_version": SCHEMA,
         "pack_id": manifest.get("pack_id"),
         "source": {
@@ -156,15 +163,118 @@ def to_cangjie_material(pack_dir: str | Path) -> dict:
         },
     }
 
+    if previous_pack is not None:
+        previous = to_cangjie_material(previous_pack)
+        result["changes"] = _changes(previous, result)
+    return result
 
-def _owning_section(entry: dict, sections: dict) -> str | None:
-    """The first section whose evidence list names this entry."""
 
-    evidence_id = entry.get("evidence_id")
-    for section_id, section in sections.items():
-        if evidence_id in (section.get("evidence_ids") or []):
-            return section_id
-    return None
+def _changes(previous: dict, current: dict) -> dict:
+    """Match content before positions so inserting a page does not invalidate the rest."""
+    old, new = previous["source"], current["source"]
+    url = old["url"] or ""
+    left, right = urlsplit(url), urlsplit(new["url"] or "")
+    same_local = (
+        left.scheme in {"envoy-local-pdf", "envoy-local-document", "envoy-local-video"}
+        and left.scheme == right.scheme
+        and left.netloc == right.netloc == "sha256"
+        and Path(left.path).name == Path(right.path).name
+    )
+    if old["type"] != new["type"] or not url or (url != new["url"] and not same_local):
+        raise AdapterError("source_mismatch", "choose two exports of the same source")
+
+    def location(segment):
+        locator = dict(segment["locator"] or {})
+        for key in ("source_url", "quote"):
+            locator.pop(key, None)
+        return _canonical(locator)
+
+    def content(segment):
+        return segment["sha256"], segment["origin"]
+
+    # Equal prefixes do not establish equality of the unexported tails.
+    old_truncated = set(previous["coverage"]["truncated_evidence_ids"])
+    new_truncated = set(current["coverage"]["truncated_evidence_ids"])
+
+    before = {s["evidence_id"]: s for s in previous["segments"]}
+    after = {s["evidence_id"]: s for s in current["segments"]}
+    pairs = {"unchanged": {}, "moved": {}, "modified": {}}
+    for kind, key in (
+        ("unchanged", lambda s: (content(s), location(s))),
+        ("moved", content),
+        ("modified", location),
+    ):
+        candidates = defaultdict(deque)
+        for prior_id, segment in before.items():
+            if kind == "modified" or prior_id not in old_truncated:
+                candidates[key(segment)].append(prior_id)
+        for new_id, segment in list(after.items()):
+            if kind != "modified" and new_id in new_truncated:
+                continue
+            matches = candidates.get(key(segment))
+            if matches:
+                prior_id = matches.popleft()
+                pairs[kind][prior_id] = new_id
+                del before[prior_id]
+                del after[new_id]
+
+    return {
+        "previous_pack_id": previous["pack_id"],
+        "previous_revision": old["revision"],
+        "previous_material_id": old["material_id"],
+        "added": list(after),
+        "missing": list(before),
+        **pairs,
+        "coverage_changed": previous["coverage"] != current["coverage"],
+    }
+
+
+def impacted_units(changes: dict) -> list[str]:
+    """Only report direct evidence references. Never edit the unit store."""
+    from . import knowledge_units
+
+    affected = set(changes["modified"]) | set(changes["missing"]) | set(changes["moved"])
+    if not affected:
+        return []
+    result = []
+    for path in sorted(knowledge_units.units_dir().glob("ku-*.json")):
+        try:
+            unit = knowledge_units.load_unit(path.stem)
+        except knowledge_units.UnitError as exc:
+            raise AdapterError("unit_unreadable", str(exc)) from exc
+        if any(
+            ref.get("material_id") == changes["previous_material_id"]
+            and ref.get("evidence_id") in affected
+            and ref.get("source_revision", changes["previous_revision"]) == changes["previous_revision"]
+            for ref in unit.get("source_refs") or []
+        ):
+            result.append(path.stem)
+    return result
+
+
+def _markdown(result: dict) -> str:
+    """Cangjie reads Markdown directly. Send only new evidence for an update."""
+    changes = result.get("changes")
+    selected = None
+    lines = [f"# {result['source']['title']}", "", f"Evidence pack: {result['pack_id']}"]
+    if changes:
+        selected = set(changes["added"]) | set(changes["modified"].values())
+        lines.append(f"Update from {changes['previous_pack_id']}. Only new or modified passages follow.")
+        if changes["missing"]:
+            lines.append("Absent from this export, not confirmed deleted: " + ", ".join(changes["missing"]))
+        for old, new in changes["moved"].items():
+            lines.append(f"Moved evidence: {old} → {new}")
+        if changes.get("affected_unit_ids"):
+            lines.append("Review knowledge units: " + ", ".join(changes["affected_unit_ids"]))
+    for gap in result["coverage"]["unresolved"]:
+        lines.append(f"Coverage gap: {gap}")
+    for segment in result["segments"]:
+        key = segment["evidence_id"]
+        if selected is not None and key not in selected:
+            continue
+        locator = json.dumps(segment["locator"], ensure_ascii=False, sort_keys=True)
+        lines.extend(["", f"## {key} ({segment['origin']})", "", locator, "", segment["text"]])
+    return "\n".join(lines) + "\n"
 
 
 def write(result: dict, out_path: str | Path) -> Path:
@@ -175,7 +285,7 @@ def write(result: dict, out_path: str | Path) -> Path:
     handle, temporary = tempfile.mkstemp(prefix=f".{target.name}.tmp-", dir=str(target.parent))
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
-            stream.write(_canonical(result))
+            stream.write(_markdown(result) if target.suffix.lower() == ".md" else _canonical(result))
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, target)
@@ -192,12 +302,21 @@ def render_summary(result: dict, path: str | Path) -> str:
     segments = result.get("segments") or []
     inferred = sum(1 for segment in segments if segment.get("origin") == "inferred")
     gaps = len(result.get("coverage", {}).get("unresolved") or [])
+    changes = result.get("changes")
+    summary = []
+    if changes:
+        summary.append("  " + ", ".join(
+            f"{len(changes[key])} {key}" for key in ("added", "modified", "moved", "missing", "unchanged")
+        ))
+        if "affected_unit_ids" in changes:
+            summary.append(f"  units to review: {len(changes['affected_unit_ids'])}")
     return "\n".join(
         [
             f"Wrote {path}",
             f"  source: {result['source'].get('title')} ({result['source'].get('type')})",
-            f"  segments: {len(segments)} ({inferred} inferred)",
+            f"  source segments: {len(segments)} ({inferred} inferred)",
             f"  coverage gaps: {gaps}",
+            *summary,
             "  distilled: no (no model was called)",
         ]
     )

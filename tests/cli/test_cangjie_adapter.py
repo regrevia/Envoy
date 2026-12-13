@@ -209,3 +209,71 @@ def test_cli_conversion_needs_the_capability(roots, capsys, tmp_path):
     assert cli.main(["evidence", "cangjie", "--pack", pack_dir, "--out", str(out)]) == 0
     assert out.is_file()
     assert "distilled: no" in capsys.readouterr().out
+
+
+def _pages(root, revision, pages):
+    _write_material(root, {
+        "source_kind": "pdf", "source_url": "https://example.com/paper.pdf",
+        "source_revision": revision, "title_text": "A paper", "text": "\n".join(pages.values()),
+        "blocks": [
+            _block(f"blk-pdf-page-{page:04}", text, {"type": "pdf_page", "page_number": page}, page)
+            for page, text in pages.items()
+        ],
+    })
+    return _export(root, revision)
+
+
+def test_incremental_export_matches_by_content_then_locator(roots, capsys):
+    from envoy_cli import knowledge_units
+
+    old = _pages(roots, "rev-1", {1: "Stable", 2: "Old words", 3: "Moved", 4: "Absent"})
+    segments = cangjie_adapter.to_cangjie_material(old)["segments"]
+    ref = segments[1]
+    unit = knowledge_units.create_unit({
+        "type": "principle", "title": "Recheck me", "summary": "Cites page two",
+        "source_refs": [{"material_id": MATERIAL, "source_revision": "rev-1",
+                         "evidence_id": ref["evidence_id"], "locator": ref["locator"]}],
+    })
+    new = _pages(roots, "rev-2", {1: "Stable", 2: "New words", 5: "Moved", 6: "Fresh"})
+    extensions.set_enabled(extensions.CANGJIE_ADAPTER, True)
+    args = ["evidence", "cangjie", "--pack", new, "--previous-pack", old, "--out"]
+    assert cli.main([*args, str(roots / "delta.json")]) == 0
+    assert "1 modified" in capsys.readouterr().out
+    output = json.loads((roots / "delta.json").read_text())
+    changes = output["changes"]
+    assert len(output["segments"]) == 4
+    assert len(changes["added"]) == len(changes["unchanged"]) == 1
+    assert changes["missing"] == [segments[3]["evidence_id"]]
+    assert list(changes["moved"]) == [segments[2]["evidence_id"]]
+    assert list(changes["modified"]) == [ref["evidence_id"]]
+    assert changes["affected_unit_ids"] == [unit["unit_id"]]
+    assert knowledge_units.load_unit(unit["unit_id"]) == unit
+    assert cli.main([*args, str(roots / "delta.md")]) == 0
+    markdown = (roots / "delta.md").read_text()
+    assert "New words" in markdown and "Fresh" in markdown and "Stable" not in markdown
+    assert "Old words" not in markdown and "page_number" in markdown
+
+
+def test_incremental_export_rejects_unrelated_or_damaged_baseline(roots):
+    old = _pages(roots, "rev-1", {1: "Original"})
+    _asr_video_material(roots)
+    current = _export(roots, "video")
+    with pytest.raises(cangjie_adapter.AdapterError) as err:
+        cangjie_adapter.to_cangjie_material(current, previous_pack=old)
+    assert err.value.code == "source_mismatch"
+    next((Path(old) / "evidence").rglob("*.txt")).write_text("altered")
+    with pytest.raises(cangjie_adapter.AdapterError) as err:
+        cangjie_adapter.to_cangjie_material(current, previous_pack=old)
+    assert err.value.code == "pack_invalid"
+
+
+def test_incremental_duplicate_passages_and_truncated_prefixes(roots):
+    old = _pages(roots, "rev-1", {1: "Same", 2: "Same"})
+    new = _pages(roots, "rev-2", {2: "Same", 3: "Same"})
+    result = cangjie_adapter.to_cangjie_material(new, previous_pack=old)
+    assert len(result["changes"]["unchanged"]) == len(result["changes"]["moved"]) == 1
+    before = cangjie_adapter.to_cangjie_material(old)
+    before["coverage"]["truncated_evidence_ids"].append(before["segments"][1]["evidence_id"])
+    changes = cangjie_adapter._changes(before, cangjie_adapter.to_cangjie_material(old))
+    assert len(changes["modified"]) == 1
+    assert changes["coverage_changed"]

@@ -168,6 +168,23 @@
         }
       }
     },
+    "changes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["previous_pack_id", "previous_revision", "previous_material_id", "added", "missing", "modified", "moved", "unchanged", "coverage_changed"],
+      "properties": {
+        "previous_pack_id": {"type": ["string", "null"]},
+        "previous_revision": {"type": ["string", "null"]},
+        "previous_material_id": {"type": ["string", "null"]},
+        "added": {"type": "array", "items": {"type": "string"}},
+        "missing": {"type": "array", "items": {"type": "string"}},
+        "modified": {"type": "object", "additionalProperties": {"type": "string"}},
+        "moved": {"type": "object", "additionalProperties": {"type": "string"}},
+        "unchanged": {"type": "object", "additionalProperties": {"type": "string"}},
+        "affected_unit_ids": {"type": "array", "items": {"type": "string"}},
+        "coverage_changed": {"type": "boolean"}
+      }
+    },
     "adapter": {
       "type": "object",
       "required": [

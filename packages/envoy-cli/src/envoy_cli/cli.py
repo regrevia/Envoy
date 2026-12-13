@@ -158,7 +158,8 @@ def _parser() -> argparse.ArgumentParser:
         help="convert a verified pack into a Cangjie-shaped material document",
     )
     evidence_cangjie.add_argument("--pack", required=True, help="pack directory written by evidence export")
-    evidence_cangjie.add_argument("--out", required=True, help="path to write the converted material to")
+    evidence_cangjie.add_argument("--previous-pack", help="compare against an earlier verified export of this source")
+    evidence_cangjie.add_argument("--out", required=True, help="JSON material or .md for Cangjie (only new and changed passages with --previous-pack)")
     evidence_cangjie.add_argument("--json", action="store_true")
 
     extensions_parser = subparsers.add_parser(
@@ -1009,7 +1010,10 @@ def _run_evidence(args) -> int:
         if not extension_flags.enabled(extension_flags.CANGJIE_ADAPTER):
             return _extension_off(extension_flags.CANGJIE_ADAPTER)
         try:
-            converted = cangjie_adapter.to_cangjie_material(args.pack)
+            converted = cangjie_adapter.to_cangjie_material(args.pack, previous_pack=args.previous_pack)
+            if "changes" in converted:
+                changes = converted["changes"]
+                changes["affected_unit_ids"] = cangjie_adapter.impacted_units(changes)
             written = cangjie_adapter.write(converted, args.out)
         except cangjie_adapter.AdapterError as exc:
             print(json.dumps({"error": exc.code, "message": str(exc)}, ensure_ascii=False))

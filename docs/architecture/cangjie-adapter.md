@@ -12,10 +12,33 @@ envoy extensions enable cangjie_adapter
 envoy evidence cangjie --pack ./pack --out ./material.json
 ```
 
-Output is `envoy.cangjie-material/1` (see
+JSON output is `envoy.cangjie-material/1` (see
 [docs/schemas/cangjie-material-v1.schema.json](../schemas/cangjie-material-v1.schema.json)):
 segments in reading order, each carrying `text`, `locator`, `locator_kind`,
 `evidence_id`, `sha256`, `section_id`, and `origin`.
+
+## Updating an existing source
+
+```bash
+envoy evidence cangjie --pack ./current --previous-pack ./previous --out ./update.md
+envoy evidence cangjie --pack ./current --previous-pack ./previous --out ./material.json
+```
+
+Both packs must verify. Use the same source URL. Local files use their type
+and filename because each revision has a different content hash. Select the
+correct baseline when unrelated local files share a name.
+
+Markdown can go straight to Cangjie's Markdown reader. With a baseline it
+contains only new and modified passages plus review notes. Without one it
+contains all segments. JSON always retains the full current material. Its
+optional `changes` object maps old evidence IDs to new ones by matching
+content and position, then identical content at a new location, then edits
+at a shared location. Duplicate matches consume one occurrence each. Equal
+truncated prefixes require review. A simultaneous edit and move may appear
+as missing plus added. Missing evidence only describes these exports.
+
+The CLI lists directly affected local knowledge units under `affected_unit_ids`.
+It never rewrites units, promotes claims, or infers semantic equivalence.
 
 ## The four rules the converter enforces
 
