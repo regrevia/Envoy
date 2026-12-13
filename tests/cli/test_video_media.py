@@ -1245,3 +1245,110 @@ def test_public_network_guard_still_refuses_when_only_a_placeholder_answers(monk
     with pytest.raises(media.MediaUnsafeAddress):
         with media.public_network_guard():
             socket.getaddrinfo("public.example", 443)
+
+
+@pytest.mark.parametrize("kind", ["audio", "video"])
+def test_download_resumes_between_tasks_and_clears_completed_files(tmp_path, monkeypatch, kind):
+    from envoy_cli import cache, media, reader
+    from envoy_core.schemas.read_v1 import ReadRequest
+
+    url = "https://example.org/watch?v=example"
+    root = tmp_path / "cache"
+    root.mkdir()
+    monkeypatch.setattr(reader, "_material_root", lambda: root)
+    _run_ytdlp_inline(monkeypatch, media)
+    monkeypatch.setattr(media, "_try_download_direct_media", lambda *a: None)
+    monkeypatch.setattr(media, "version", lambda name: "2026.8.19")
+    monkeypatch.setattr(media, "_media_proxy_attempts", lambda: [""])
+    offsets = []
+
+    class Download:
+        def __init__(self, options):
+            assert options["continuedl"] and not options["nopart"]
+            self.path = Path(options["outtmpl"] % dict(id="abc", format_id="22", filesize=6, ext="mp4"))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, source, download):
+            part = Path(str(self.path) + ".part")
+            offsets.append(part.stat().st_size if part.exists() else 0)
+            if len(offsets) == 1:
+                part.write_bytes(b"abc")
+                raise media.MediaBudgetExceeded("interrupted")
+            self.path.write_bytes(part.read_bytes() + b"def")
+            return {"id": "abc", "requested_downloads": [{"filepath": str(self.path)}]}
+
+    monkeypatch.setattr(media, "_load_yt_dlp", lambda: Download)
+
+    def task(name):
+        req = ReadRequest(request_id=name, session_id=name, source={"url": url})
+        return reader._download_media(req, kind, url, str(tmp_path), max_download_bytes=9, max_work_seconds=10)
+
+    with pytest.raises(media.MediaBudgetExceeded):
+        task("first")
+    cache.prune_cache(root=root)
+    result = task("second")
+    assert offsets == [0, 3]
+    assert Path(result["path"]).read_bytes() == b"abcdef"
+    assert not list(root.glob("video-resume-*"))
+
+
+@pytest.mark.parametrize("condition", ["expired", "ephemeral", "different", "smaller_budget"])
+def test_download_checkpoint_isolation(tmp_path, monkeypatch, condition):
+    from envoy_cli import media, reader
+    from envoy_core.schemas.read_v1 import ReadRequest
+
+    url = "https://example.org/watch?v=example"
+    monkeypatch.setattr(reader, "_material_root", lambda: tmp_path)
+    offsets = []
+
+    def interrupt(url, directory, **kwargs):
+        part = Path(directory) / "video.part"
+        offsets.append(part.exists())
+        part.write_bytes(b"partial")
+        raise media.MediaBudgetExceeded("interrupted")
+
+    monkeypatch.setattr(reader, "download_video_for_frames", interrupt)
+    for index in range(2):
+        req = ReadRequest(request_id=str(index), source={"url": url})
+        if index == 1 and condition == "expired":
+            next(tmp_path.glob("video-resume-*/.expires")).write_text("0")
+        if condition == "ephemeral":
+            req.retention.raw_media = "ephemeral"
+        if index == 1 and condition == "different":
+            url += "2"
+        limit = 5 if index and condition == "smaller_budget" else 10
+        target = tmp_path / str(index)
+        target.mkdir()
+        with pytest.raises(media.MediaBudgetExceeded):
+            reader._download_media(req, "video", url, str(target), max_download_bytes=limit, max_work_seconds=10)
+    assert offsets == [False, False]
+    if condition in {"ephemeral", "smaller_budget"}:
+        assert not list(tmp_path.glob("video-resume-*"))
+
+
+def test_interrupted_native_transfer_advertises_retry_without_a_path(tmp_path, monkeypatch):
+    from envoy_cli import mcp, media, reader
+    from envoy_core.schemas.read_v1 import ReadRequest
+
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+    req = ReadRequest(request_id="interrupted", source={"url": url, "kind": "video"},
+                      host_capabilities={"video_input": "native"})
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *a, **k: True)
+    monkeypatch.setattr(reader, "has_specialized_extractor", lambda url: True)
+    monkeypatch.setattr(reader, "_material_root", lambda: tmp_path)
+
+    def interrupt(url, directory, **kwargs):
+        (Path(directory) / "video.mp4.part").write_bytes(b"abc")
+        raise media.MediaBudgetExceeded("interrupted")
+
+    monkeypatch.setattr(reader, "download_video_for_frames", interrupt)
+    response = reader.read_public_page(req)
+    assert response.coverage.modalities["video"].details["download_checkpoints"]["video"]
+    assert not response.resources and str(tmp_path) not in response.model_dump_json()
+    assert "Partial download saved" in mcp._tool_content_text(mcp._read_payload(response), modern=True)
+    assert not reader._read_operation_result_is_cacheable(response.model_dump(mode="json"))

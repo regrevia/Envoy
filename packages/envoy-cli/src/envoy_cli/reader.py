@@ -196,6 +196,9 @@ _READ_WORK_DEADLINE: ContextVar[float | None] = ContextVar(
     "envoy_read_work_deadline",
     default=None,
 )
+_DOWNLOAD_CHECKPOINTS: ContextVar[dict[str, Path] | None] = ContextVar(
+    "envoy_download_checkpoints", default=None,
+)
 SAFE_VIDEO_QUERY_KEYS = {
     "v", "t", "start", "end", "list", "index", "share", "modal_id",
     "mid", "item_id", "lang", "p", "page", "download", "filename",
@@ -2882,8 +2885,8 @@ def _attach_browser_video_evidence(
                 }
                 media_reused = True
             else:
-                downloaded = download_video_for_frames(
-                    selected_url,
+                downloaded = _download_media(
+                    request, "video", selected_url,
                     temporary_dir,
                     max_download_bytes=download_budget,
                     max_work_seconds=_remaining_work_seconds(request),
@@ -3665,7 +3668,10 @@ def _read_operation_result_is_cacheable(payload: dict) -> bool:
             for error in response.errors
         )
     video = response.coverage.modalities.get("video")
-    if video and (video.details.get("transcription_status") == "partial" or video.details.get("next_scope")):
+    if video and (
+        video.details.get("transcription_status") == "partial"
+        or video.details.get("next_scope") or video.details.get("download_checkpoints")
+    ):
         return False
     if response.result == ReadResult.PARTIAL:
         # A partial read that stopped on authentication would replay the same
@@ -10034,8 +10040,8 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
     started = time.monotonic()
     work_limit = _remaining_work_seconds(request)
     with tempfile.TemporaryDirectory(prefix="envoy-asr-") as temporary_dir:
-        downloaded = download_audio_for_asr(
-            source_url,
+        downloaded = _download_media(
+            request, "audio", source_url,
             temporary_dir,
             max_download_bytes=request.budget.max_download_bytes,
             max_work_seconds=work_limit,
@@ -10311,8 +10317,8 @@ def _attach_video_frames(
     frame_dir.mkdir(mode=0o700, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix="envoy-video-frames-") as temporary_dir:
-            downloaded = downloaded_media or download_video_for_frames(
-                source_url,
+            downloaded = downloaded_media or _download_media(
+                request, "video", source_url,
                 temporary_dir,
                 max_download_bytes=request.budget.max_download_bytes,
                 max_work_seconds=_remaining_work_seconds(request),
@@ -10715,8 +10721,8 @@ def _native_platform_video(request: ReadRequest, source_url: str) -> ReadRespons
     try:
         root = _material_root()
         with tempfile.TemporaryDirectory(dir=root) as staging:
-            downloaded = download_video_for_frames(
-                source_url, staging, max_download_bytes=request.budget.max_download_bytes,
+            downloaded = _download_media(
+                request, "video", source_url, staging, max_download_bytes=request.budget.max_download_bytes,
                 max_work_seconds=_remaining_work_seconds(request),
             )
             path = Path(downloaded["path"])
@@ -11206,6 +11212,80 @@ def _media_deadline_iso(directory: Path) -> str | None:
     return datetime.fromtimestamp(deadline, tz=timezone.utc).isoformat()
 
 
+def _download_media(
+    request: ReadRequest, kind: str, url: str, destination: str, *,
+    max_download_bytes: int, max_work_seconds: int,
+) -> dict:
+    """Keep only yt-dlp checkpoints across reads, never completed files or page URLs."""
+    download = download_audio_for_asr if kind == "audio" else download_video_for_frames
+    limits = {"max_download_bytes": max_download_bytes, "max_work_seconds": max_work_seconds}
+    ttl = min(request.retention.derived_ttl_seconds or MEDIA_RETENTION_SECONDS, MEDIA_RETENTION_SECONDS)
+    if request.retention.raw_media == "ephemeral" or not ttl:
+        return download(url, destination, **limits)
+
+    root = _material_root()
+    key = hashlib.sha256(f"{kind}\0{url}".encode()).hexdigest()
+    directory = root / f"video-resume-{key}"
+    work = directory / "work"
+    # The worker may be killed at its deadline. The parent owns the lock and lease.
+    try:
+        with interprocess_file_lock(
+            root / f".download-{key[:3]}.lock", max_wait_seconds=1,
+            busy_message="Another task is downloading this media",
+        ):
+            if directory.is_symlink() or work.is_symlink():
+                raise MediaProcessingError("Invalid download workspace")
+            if directory.exists() and (_media_deadline(directory) or 0) <= time.time():
+                shutil.rmtree(directory)
+            directory.mkdir(mode=0o700, exist_ok=True)
+            work.mkdir(mode=0o700, exist_ok=True)
+            _write_media_deadline(directory, max_work_seconds + ttl)
+            if not _media_deadline(directory):
+                raise MediaProcessingError("Cannot set download expiry")
+            _clean_download_work(work, max_download_bytes)
+            try:
+                result = download(url, str(work), **limits)
+            except Exception:
+                if _clean_download_work(work, max_download_bytes):
+                    _write_media_deadline(directory, ttl)
+                    pending = _DOWNLOAD_CHECKPOINTS.get()
+                    if pending is not None:
+                        pending[kind] = directory
+                else:
+                    shutil.rmtree(directory, ignore_errors=True)
+                raise
+            try:
+                path = Path(result["path"])
+                if path.parent.resolve() == work.resolve() and path.is_file():
+                    result["path"] = str(shutil.move(str(path), str(Path(destination) / path.name)))
+                return result
+            finally:
+                shutil.rmtree(directory, ignore_errors=True)
+    except TimeoutError as exc:
+        raise MediaBudgetExceeded("Download workspace busy or timed out") from exc
+    except OSError as exc:
+        raise MediaProcessingError("Could not stage the download") from exc
+
+
+def _clean_download_work(work: Path, limit: int) -> bool:
+    """Discard stale outputs, fragment scratch files and oversized partials."""
+    size = 0
+    partial = False
+    for item in work.iterdir():
+        if item.is_symlink() or not item.is_file() or item.stat().st_nlink != 1:
+            raise MediaProcessingError("Invalid entry in download workspace")
+        if item.suffix in {".part", ".ytdl"}:
+            size += item.stat().st_size
+            partial |= item.suffix == ".part" and item.stat().st_size > 0
+        else:
+            item.unlink()
+    if not partial or size > limit:
+        for item in work.iterdir():
+            item.unlink()
+        return False
+    return True
+
+
 def _reclaim_expired_media() -> None:
     """Delete kept-media directories whose lease ran out.
 
@@ -11229,10 +11309,20 @@ def _reclaim_expired_media() -> None:
 
 
 def read_public_page(request: ReadRequest) -> ReadResponse:
+    pending = {}
+    token = _DOWNLOAD_CHECKPOINTS.set(pending)
     try:
         response = _read_public_page_dispatch(request)
     finally:
+        _DOWNLOAD_CHECKPOINTS.reset(token)
         _reclaim_expired_media()
+    checkpoints = {
+        kind: _media_deadline_iso(directory) for kind, directory in pending.items()
+        if (directory / "work").is_dir()
+    }
+    if checkpoints:
+        video = response.coverage.modalities.setdefault("video", CoverageItem())
+        video.details["download_checkpoints"] = checkpoints
     # A post is often a wrapper around the link the material actually lives at.
     # The links are recorded on the read, not fetched: following them is the
     # caller's next call, so one read still costs one read.

@@ -1694,7 +1694,13 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
         if resources:
             head += f" / {len(resources)} resources"
     lines = [head]
-    next_scope = _video_details(payload).get("next_scope")
+    video = _video_details(payload)
+    if video.get("download_checkpoints"):
+        lines.append(
+            "Partial download saved. Retry the same source and media request before expiry "
+            "if needed. The server may restart the transfer."
+        )
+    next_scope = video.get("next_scope")
     if not next_scope and errors:
         next_scope = (errors[0].get("details") or {}).get("next_scope")
     if next_scope:
@@ -2286,7 +2292,7 @@ def _remember_read(arguments: dict, payload: dict, compact: bool | None = None) 
     if not payload.get("material_id"):
         return
     video = _video_details(payload)
-    if video.get("next_scope") or video.get("transcription_status") == "partial":
+    if video.get("next_scope") or video.get("download_checkpoints") or video.get("transcription_status") == "partial":
         return
     needs = _request_material_needs(arguments)
     existing = _RETAINED_READS.get(key)

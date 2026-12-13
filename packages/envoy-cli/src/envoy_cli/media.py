@@ -1559,6 +1559,14 @@ def _yt_dlp_cookie_options(source_url: str) -> dict[str, Any]:
     return {"cookiefile": path} if path else {}
 
 
+def _finished_media_file(path: Path) -> bool:
+    return (
+        path.is_file() and not path.is_symlink()
+        and not path.name.endswith((".part", ".ytdl", ".temp", ".tmp"))
+        and ".part-Frag" not in path.name
+    )
+
+
 def _download_audio_for_asr_worker(
     source_url: str,
     output_dir: str,
@@ -1609,7 +1617,10 @@ def _download_audio_for_asr_worker(
         "socket_timeout": min(work_limit, 30),
         "max_filesize": byte_limit,
         "format": "bestaudio/best",
-        "outtmpl": str(root / "audio.%(ext)s"),
+        "continuedl": True,
+        "nopart": False,
+        "restrictfilenames": True,
+        "outtmpl": str(root / "audio.%(id)s.%(format_id)s.%(filesize)s.%(ext)s"),
         "progress_hooks": [_download_progress_hook(byte_limit, deadline)],
     }
     def attempt(proxy: str) -> tuple[dict[str, Any], list[Path]]:
@@ -1657,7 +1668,7 @@ def _download_audio_for_asr_worker(
         (
             candidate.resolve()
             for candidate in candidates
-            if candidate.is_file()
+            if _finished_media_file(candidate)
             and candidate.resolve().parent == root
             and candidate.stat().st_size > 0
         ),
@@ -1875,7 +1886,10 @@ def _download_video_for_frames_worker(
         "socket_timeout": min(work_limit, 30),
         "max_filesize": byte_limit,
         "format": _VIDEO_FRAME_FORMATS[0],
-        "outtmpl": str(root / "video.%(ext)s"),
+        "continuedl": True,
+        "nopart": False,
+        "restrictfilenames": True,
+        "outtmpl": str(root / "video.%(id)s.%(format_id)s.%(filesize)s.%(ext)s"),
         "progress_hooks": [_download_progress_hook(byte_limit, deadline)],
     }
     def attempt(proxy: str) -> tuple[dict[str, Any], list[Path]]:
@@ -1906,8 +1920,7 @@ def _download_video_for_frames_worker(
             (
                 candidate.resolve()
                 for candidate in candidates
-                if candidate.is_file()
-                and not candidate.name.endswith((".part", ".ytdl", ".temp"))
+                if _finished_media_file(candidate)
                 and candidate.resolve().parent == root
                 and candidate.stat().st_size > 0
             ),

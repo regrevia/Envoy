@@ -1723,7 +1723,7 @@ def video_to_markdown_job(self, payload: dict):
             download_info = download_video(
                 source_url,
                 VIDEO_DOWNLOAD_DIR / str(task_id),
-                auth=config.get("auth"),
+                auth=config.get("auth"), project_id=project_id,
             )
             asset = create_asset(
                 db,
@@ -2689,7 +2689,7 @@ def public_page_to_markdown_job(self, payload: dict):
             if video_asset_id and db.query(Asset).filter(Asset.id == video_asset_id).first() is not None:
                 continue
             output_dir = Path(VIDEO_DOWNLOAD_DIR) / f"public-page-{task_id}-{index}"
-            download_info = download_video(str(video_url), output_dir, auth={"mode": "public"})
+            download_info = download_video(str(video_url), output_dir, auth={"mode": "public"}, project_id=project_id)
             video_path = Path(download_info["path"])
             file_size = video_path.stat().st_size
             if file_size <= 0 or file_size > 1024 * 1024 * 1024:

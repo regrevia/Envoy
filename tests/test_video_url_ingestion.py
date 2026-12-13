@@ -760,3 +760,38 @@ def test_video_source_service_recognizes_common_local_video_extensions():
     for filename in ("clip.mp4", "clip.mov", "clip.mkv", "clip.webm", "clip.avi", "clip.m4v", "clip.ts"):
         assert _is_supported_video_filename(filename)
     assert not _is_supported_video_filename("notes.txt")
+
+
+def test_public_jobs_resume_parts_only_in_the_same_project(tmp_path, monkeypatch):
+    from app.services import video_source_service as service
+
+    offsets = []
+
+    def fake_runner(args, auth):
+        if "--dump-single-json" in args:
+            return subprocess.CompletedProcess([], 0, '{"id":"clip"}', "")
+        assert "--continue" in args and "--part" in args
+        root = Path(next(value[5:] for value in args if value.startswith("home:")))
+        work = Path(next(value[5:] for value in args if value.startswith("temp:")))
+        part = work / "clip.22.6.mp4.part"
+        offsets.append(part.stat().st_size if part.is_file() else 0)
+        if not part.exists():
+            part.write_bytes(b"abc")
+            raise service.VideoSourceError("interrupted")
+        final = root / "clip.22.6.mp4"
+        final.write_bytes(part.read_bytes() + b"def")
+        return subprocess.CompletedProcess([], 0, str(final), "")
+
+    monkeypatch.setattr(service, "_run_ytdlp", fake_runner)
+    url = "https://example.org/watch?v=1"
+    for task, project in (("one", "a"), ("two", "b")):
+        try:
+            service.download_video(url, tmp_path / task, project_id=project)
+        except service.VideoSourceError as exc:
+            assert "interrupted" in str(exc)
+        else:
+            raise AssertionError("Partial files are not completed downloads")
+    result = service.download_video(url, tmp_path / "three", project_id="a")
+    assert offsets == [0, 0, 3]
+    assert Path(result["path"]).read_bytes() == b"abcdef"
+    assert not (tmp_path / "one" / "clip.22.6.mp4").exists()

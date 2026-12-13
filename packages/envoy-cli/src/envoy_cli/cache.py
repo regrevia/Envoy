@@ -457,7 +457,8 @@ def _enumerate_cache(root: Path, current: float, home: Path | None) -> dict:
         except OSError:
             unreadable.append(str(path))
             continue
-        if populated and path.name.removeprefix(MEDIA_PREFIX) in live:
+        checkpoint = expires_at is not None and re.fullmatch(r"video-resume-[0-9a-f]{64}", path.name)
+        if populated and (checkpoint or path.name.removeprefix(MEDIA_PREFIX) in live):
             live_media.append(path)
     orphan_media = [path for path in media if path not in live_media]
     plan["video_media"] = _plan_row(

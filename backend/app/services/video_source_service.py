@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import glob
+import hashlib
+import tempfile
 from contextlib import contextmanager
 import json
 import os
@@ -586,7 +588,59 @@ def _run_ytdlp(
         raise VideoSourceError(f"{message}: {detail}" if detail else message) from exc
 
 
-def download_video(source_url: str, output_dir: str | Path, auth: dict | None = None) -> dict:
+def _finished_video(path: Path) -> bool:
+    return (
+        path.is_file() and path.stat().st_size > 0
+        and path.suffix not in {".part", ".ytdl", ".tmp", ".temp"}
+        and ".part-Frag" not in path.name
+    )
+
+
+@contextmanager
+def _public_download_paths(root: Path, project_id: str, url: str):
+    """Only public jobs in the same project can claim an interrupted download."""
+    if not project_id:
+        yield []
+        return
+    cache = root.parent / ".video-resume"
+    cache.mkdir(mode=0o700, exist_ok=True)
+    key = hashlib.sha256(f"{project_id}\0{url}".encode()).hexdigest()
+    checkpoint = cache / key
+    for item in cache.glob("?" * 64):
+        try:
+            if not item.is_symlink() and item.is_dir() and time.time() - item.stat().st_mtime >= 1800:
+                shutil.rmtree(item, ignore_errors=True)
+        except FileNotFoundError:
+            continue
+    with tempfile.TemporaryDirectory(dir=cache) as staging:
+        work = Path(staging) / "work"
+        # Atomic claim: two simultaneous workers never append to the same part.
+        if checkpoint.is_dir() and not checkpoint.is_symlink():
+            try:
+                checkpoint.rename(work)
+            except FileNotFoundError:
+                pass
+        work.mkdir(mode=0o700, exist_ok=True)
+        try:
+            yield ["--paths", f"home:{root}", "--paths", f"temp:{work}"]
+        except VideoSourceError:
+            for path in work.iterdir():
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                elif path.is_symlink() or path.suffix not in {".part", ".ytdl"}:
+                    path.unlink(missing_ok=True)
+            if any(work.glob("*.part")):
+                os.utime(work, None)
+                try:
+                    work.rename(checkpoint)
+                except OSError:
+                    pass  # another task already saved its progress
+            raise
+
+
+def download_video(
+    source_url: str, output_dir: str | Path, auth: dict | None = None, *, project_id: str = "",
+) -> dict:
     url = resolve_video_url(source_url)
     normalized_auth = normalize_video_auth(auth)
     if normalized_auth.get("mode") == "browser_session":
@@ -606,22 +660,25 @@ def download_video(source_url: str, output_dir: str | Path, auth: dict | None = 
                 ) from exc
 
             video_id = re.sub(r"[^A-Za-z0-9._-]+", "_", str(info.get("id") or "video")).strip("._") or "video"
-            output_template = str(root / f"{video_id}.%(ext)s")
+            resume_project = str(project_id) if project_id and not candidate else ""
+            output_template = (
+                f"{video_id}.%(format_id)s.%(filesize)s.%(ext)s"
+                if resume_project else str(root / f"{video_id}.%(ext)s")
+            )
             tiers = _download_tiers(url)
             downloaded_path: Path | None = None
             tier_error: VideoSourceError | None = None
             for tier_index, tier_args in enumerate(tiers):
                 try:
-                    download_result = _run_ytdlp([
-                        *platform_args,
-                        "--no-playlist",
-                        "--newline",
-                        *tier_args,
-                        "--merge-output-format", "mp4",
-                        "--output", output_template,
-                        "--print", "after_move:filepath",
-                        url,
-                    ], candidate)
+                    with _public_download_paths(root, resume_project, url) as paths:
+                        download_result = _run_ytdlp([
+                            *platform_args, *paths, "--continue", "--part",
+                            "--no-playlist", "--newline", *tier_args,
+                            "--merge-output-format", "mp4",
+                            "--output", output_template,
+                            "--print", "after_move:filepath",
+                            url,
+                        ], candidate)
                 except VideoSourceError as exc:
                     if tier_index == len(tiers) - 1 or not _format_unavailable(str(exc)):
                         raise
@@ -631,8 +688,8 @@ def download_video(source_url: str, output_dir: str | Path, auth: dict | None = 
                     (Path(line.strip()).resolve() for line in reversed(download_result.stdout.splitlines()) if line.strip()),
                     None,
                 )
-                if downloaded_path is None or not downloaded_path.is_file():
-                    candidates = sorted(root.glob(f"{video_id}.*"))
+                if downloaded_path is None or not _finished_video(downloaded_path):
+                    candidates = sorted(path for path in root.glob(f"{video_id}.*") if _finished_video(path))
                     downloaded_path = candidates[-1].resolve() if candidates else None
                 if downloaded_path is not None and downloaded_path.is_file():
                     break
