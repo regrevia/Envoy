@@ -328,6 +328,30 @@ def test_reader_crosscheck_skips_when_no_ocr_backend(monkeypatch, tmp_path):
     assert report["status"] == "unavailable"
 
 
+def test_reader_crosscheck_local_audio_only_skips_download(monkeypatch, tmp_path):
+    from envoy_cli import reader
+
+    request = _fake_request()
+    monkeypatch.setattr(reader, "select_ocr_backend", lambda *_a, **_k: "rapidocr")
+    monkeypatch.setattr(reader, "probe_media_streams", lambda *_a, **_k: {"audio"})
+
+    def fail_download(*_a, **_k):
+        raise AssertionError("local files must not trigger a download")
+
+    monkeypatch.setattr(reader, "_download_media", fail_download)
+    original = [{"start": 0.0, "end": 2.0, "text": "荒板公司"}]
+    cues, report = reader._crosscheck_burned_subtitles(
+        request,
+        {"path": str(tmp_path / "audio.m4a")},
+        "envoy-local-video://sha256/abc/audio.m4a",
+        str(tmp_path),
+        original,
+        allow_download=False,
+    )
+    assert cues == original
+    assert report["status"] == "skipped"
+
+
 def test_reader_crosscheck_fetches_video_when_download_was_audio_only(monkeypatch, tmp_path):
     from envoy_cli import reader
 

@@ -148,6 +148,16 @@ def _process_local_video(
             )
             cues = transcript.get("segments") or []
             cursor = transcript.get("processed_until", transcript.get("next_seconds"))
+            burned_check: dict = {}
+            if cues:
+                cues, burned_check = reader._crosscheck_burned_subtitles(
+                    request,
+                    {"path": str(path)},
+                    source_url,
+                    str(path.parent),
+                    cues,
+                    allow_download=False,
+                )
             if cues:
                 response = reader._video_subtitle_response(
                     request,
@@ -168,6 +178,7 @@ def _process_local_video(
                         "automatic": False,
                         "available_languages": [],
                         "transcript_segment_count": len(cues),
+                        "burned_subtitle_crosscheck": burned_check,
                         "cues": cues,
                     },
                 )

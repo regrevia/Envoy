@@ -10029,6 +10029,8 @@ def _crosscheck_burned_subtitles(
     source_url: str,
     temporary_dir: str,
     asr_cues: list[dict],
+    *,
+    allow_download: bool = True,
 ) -> tuple[list[dict], dict]:
     """Cross-check ASR cues against burned-in subtitles when the media has frames.
 
@@ -10054,6 +10056,8 @@ def _crosscheck_burned_subtitles(
     except (MediaCapabilityMissing, MediaProcessingError) as exc:
         return asr_cues, {"status": "unavailable", "reason": str(exc)}
     if "video" not in streams:
+        if not allow_download:
+            return asr_cues, {"status": "skipped", "reason": "the local file has no video stream"}
         # The audio-only download carries no frames. Fetch the video only if
         # the request budget allows; otherwise leave ASR uncorrected.
         try:
