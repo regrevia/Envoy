@@ -10072,6 +10072,14 @@ def _crosscheck_burned_subtitles(
     if not media_path:
         return asr_cues, {"status": "skipped", "reason": "no local media path"}
 
+    burned_start = request.scope.start_seconds or 0.0
+    burned_end = request.scope.end_seconds
+    if burned_end is None and asr_cues:
+        ends = [float(cue.get("end") or 0) for cue in asr_cues if isinstance(cue, dict)]
+        if ends:
+            # Partial ASR on a long video: only sample the range it covered,
+            # not the whole file.
+            burned_end = max(ends)
     try:
         burned = extract_burned_subtitles(
             media_path,
@@ -10079,8 +10087,8 @@ def _crosscheck_burned_subtitles(
             ocr_language=request.ocr_language or "auto",
             ocr_backend=request.ocr_backend or "auto",
             max_work_seconds=budget,
-            start_seconds=request.scope.start_seconds or 0.0,
-            end_seconds=request.scope.end_seconds,
+            start_seconds=burned_start,
+            end_seconds=burned_end,
             workers=4,
         )
     except (MediaCapabilityMissing, MediaProcessingError) as exc:
