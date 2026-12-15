@@ -9988,7 +9988,7 @@ def _video_subtitle_response(
                         "transcript_confidence": speech_confidence,
                         **(
                             {"burned_subtitle_crosscheck": extracted["burned_subtitle_crosscheck"]}
-                            if extracted.get("burned_subtitle_crosscheck", {}).get("status")
+                            if (extracted.get("burned_subtitle_crosscheck") or {}).get("status")
                             in {"ready", "no_change", "rejected"}
                             else {}
                         ),

@@ -7,6 +7,10 @@ import pytest
 from envoy_cli import subtitle_crosscheck as cc
 
 
+def _require_jieba():
+    pytest.importorskip("jieba")
+
+
 def test_normalise_strips_punctuation_and_spaces():
     assert cc.normalise("你好，世界！ abc 123") == "你好世界abc123"
 
@@ -54,6 +58,7 @@ def test_apply_term_map_reports_no_hits_for_clean_text():
 
 
 def test_collect_pairs_finds_recurring_substitution():
+    _require_jieba()
     asr = [
         {"start": 0.0, "end": 10.0, "text": "荒板公司很有名"},
         {"start": 10.0, "end": 20.0, "text": "荒板公司又来了"},
@@ -68,6 +73,7 @@ def test_collect_pairs_finds_recurring_substitution():
 
 
 def test_collect_pairs_tolerates_small_time_slack():
+    _require_jieba()
     asr = [{"start": 0.0, "end": 5.0, "text": "荒板公司"}]
     subs = [{"start": 5.5, "end": 7.0, "text": "荒坂公司"}]
     # 0.5s past the ASR end is within the alignment slack
@@ -76,6 +82,7 @@ def test_collect_pairs_tolerates_small_time_slack():
 
 
 def test_crosscheck_cues_end_to_end():
+    _require_jieba()
     asr = [
         {"start": 0.0, "end": 10.0, "text": "荒板公司很有名"},
         {"start": 10.0, "end": 20.0, "text": "荒板公司又来了"},
@@ -105,6 +112,7 @@ def test_crosscheck_cues_end_to_end():
 
 
 def test_crosscheck_cues_reports_no_change_when_nothing_recurs():
+    _require_jieba()
     asr = [{"start": 0.0, "end": 10.0, "text": "刀下这个时间节点"}]
     subs = [{"start": 0.0, "end": 10.0, "text": "当下这个时间节点"}]
     result = cc.crosscheck_cues(asr, subs)
