@@ -28,6 +28,8 @@ ocr-vision = [
   "pyobjc-framework-Quartz>=10,<13; sys_platform == 'darwin'",
 ]
 ocr-rapid = ["Pillow>=10,<13", "rapidocr-onnxruntime>=1.3,<2"]
+# 烧录字幕交叉校正（词级对齐）用的中文分词；缺它时读视频照常走 ASR，只是不做校正。
+subtitle = ["jieba>=0.42"]
 # 能力别名：Chromium 二进制（约 683 MB）与 Whisper 权重（base 约 140 MB）不是 pip
 # 依赖，由 `envoy browser setup` / `envoy asr install --model base` 在首次使用时
 # 取回；这三个 extra 只固定 Python 侧，方便一行装齐对应能力。基础安装不装它们也

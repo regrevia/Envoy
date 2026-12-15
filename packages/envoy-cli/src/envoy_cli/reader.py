@@ -34,6 +34,8 @@ from urllib.parse import (
 from ._lazy_module import lazy_attr, lazy_module
 
 from .video import extract_public_subtitles, has_specialized_extractor
+from .burned_subtitles import extract_burned_subtitles
+from .subtitle_crosscheck import CrosscheckUnavailable, crosscheck_cues
 from .netpolicy import (
     DEFAULT_FAKE_IP_RANGES,
     FAKE_IP_ENV_VAR,
@@ -9984,6 +9986,12 @@ def _video_subtitle_response(
                         "speech_seconds": round(speech_seconds, 3),
                         "speech_coverage": round(speech_ratio, 4),
                         "transcript_confidence": speech_confidence,
+                        **(
+                            {"burned_subtitle_crosscheck": extracted["burned_subtitle_crosscheck"]}
+                            if extracted.get("burned_subtitle_crosscheck", {}).get("status")
+                            in {"ready", "no_change", "rejected"}
+                            else {}
+                        ),
                     },
                 ),
             },
@@ -10010,6 +10018,86 @@ def _video_subtitle_response(
             if value is not None
         }),
     )
+
+
+_BURNED_SUBTITLE_SECONDS = 240
+
+
+def _crosscheck_burned_subtitles(
+    request: ReadRequest,
+    downloaded: dict,
+    source_url: str,
+    temporary_dir: str,
+    asr_cues: list[dict],
+) -> tuple[list[dict], dict]:
+    """Cross-check ASR cues against burned-in subtitles when the media has frames.
+
+    ASR stays the usable fallback: every failure here returns the original cues
+    plus a short status note instead of raising. Think of it as an extra witness
+    that shows up with a report, not a step that can sink the read.
+    """
+    try:
+        remaining = _remaining_work_seconds(request)
+    except MediaBudgetExceeded:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    budget = min(int(remaining), _BURNED_SUBTITLE_SECONDS)
+    if budget < 5:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    try:
+        select_ocr_backend(request.ocr_backend or DEFAULT_OCR_BACKEND)
+    except RuntimeError as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+
+    media_path = str(downloaded.get("path") or "")
+    try:
+        streams = set(probe_media_streams(media_path, max_work_seconds=min(budget, 15)))
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if "video" not in streams:
+        # The audio-only download carries no frames. Fetch the video only if
+        # the request budget allows; otherwise leave ASR uncorrected.
+        try:
+            video_download = _download_media(
+                request, "video", source_url, temporary_dir,
+                max_download_bytes=request.budget.max_download_bytes,
+                max_work_seconds=_remaining_work_seconds(request),
+            )
+            media_path = str(video_download.get("path") or "")
+        except (MediaBudgetExceeded, MediaCapabilityMissing, MediaProcessingError) as exc:
+            return asr_cues, {"status": "skipped", "reason": str(exc)}
+    if not media_path:
+        return asr_cues, {"status": "skipped", "reason": "no local media path"}
+
+    try:
+        burned = extract_burned_subtitles(
+            media_path,
+            ocr_profile=request.ocr_profile or "balanced",
+            ocr_language=request.ocr_language or "auto",
+            ocr_backend=request.ocr_backend or "auto",
+            max_work_seconds=budget,
+            start_seconds=request.scope.start_seconds or 0.0,
+            end_seconds=request.scope.end_seconds,
+            workers=4,
+        )
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if burned.get("status") != "ready":
+        return asr_cues, {
+            "status": str(burned.get("status") or "unavailable"),
+            "reason": str(burned.get("reason") or ""),
+        }
+    try:
+        checked = crosscheck_cues(asr_cues, burned["cues"])
+    except CrosscheckUnavailable as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    return checked["cues"], {
+        "status": checked["status"],
+        "term_map": checked["term_map"],
+        "replacements": checked["replacements"],
+        "diff_count": len(checked["diff"]),
+        "burned_cues": len(burned["cues"]),
+        "ocr_backend": burned.get("backend") or "",
+    }
 
 
 def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
@@ -10073,7 +10161,13 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             end_seconds=request.scope.end_seconds or downloaded.get("duration"),
             source_revision=asr_source_revision,
         )
-    cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        asr_cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        burned_check: dict = {}
+        if asr_cues:
+            asr_cues, burned_check = _crosscheck_burned_subtitles(
+                request, downloaded, source_url, temporary_dir, asr_cues
+            )
+    cues = asr_cues
     if not cues:
         if asr_result.get("status") == "partial":
             raise MediaBudgetExceeded("ASR reached its work budget before finding speech; retry to resume from its checkpoint")
@@ -10100,6 +10194,7 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             "media_download_ms": downloaded.get("elapsed_ms"),
             "automatic": False,
             "available_languages": [],
+            "burned_subtitle_crosscheck": burned_check,
             "cues": cues,
         },
     )
