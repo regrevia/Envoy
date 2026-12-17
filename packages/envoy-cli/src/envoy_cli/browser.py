@@ -455,6 +455,7 @@ class BrowserPage:
     media_urls: tuple[str, ...] = ()
     page_video_urls: tuple[str, ...] = ()
     screenshot_path: str = ""
+    comments: tuple[dict, ...] = ()
 
 
 def browser_profile_dir(*, create: bool = True) -> Path:
@@ -1372,7 +1373,10 @@ def _capture(
         current = _douyin_detail_source(page, source_url)
         if current in page_video_urls:
             page_video_urls = (current,)
+    from .douyin_comment import visible_comments
+
     return BrowserPage(
+        comments=visible_comments(page, source_url),
         url=str(page.url or source_url),
         title=title,
         text=text,

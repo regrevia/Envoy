@@ -34,6 +34,9 @@ from urllib.parse import (
 from ._lazy_module import lazy_attr, lazy_module
 
 from .video import extract_public_subtitles, has_specialized_extractor
+from . import douyin_comment
+from .burned_subtitles import extract_burned_subtitles
+from .subtitle_crosscheck import CrosscheckUnavailable, crosscheck_cues
 from .netpolicy import (
     DEFAULT_FAKE_IP_RANGES,
     FAKE_IP_ENV_VAR,
@@ -2032,6 +2035,8 @@ def _resolve_short_video_url(
                         *_SHORT_TIKTOK_VIDEO_HOSTS,
                     }:
                         return source_url
+                if not tiktok and douyin_comment.target(current) is not None:
+                    return current
                 is_video = (
                     classify_public_url(current) == "video_page"
                     if tiktok else _url_is_video_page(current)
@@ -9984,6 +9989,12 @@ def _video_subtitle_response(
                         "speech_seconds": round(speech_seconds, 3),
                         "speech_coverage": round(speech_ratio, 4),
                         "transcript_confidence": speech_confidence,
+                        **(
+                            {"burned_subtitle_crosscheck": extracted["burned_subtitle_crosscheck"]}
+                            if (extracted.get("burned_subtitle_crosscheck") or {}).get("status")
+                            in {"ready", "no_change", "rejected"}
+                            else {}
+                        ),
                     },
                 ),
             },
@@ -10010,6 +10021,107 @@ def _video_subtitle_response(
             if value is not None
         }),
     )
+
+
+_BURNED_SUBTITLE_SECONDS = 240
+
+
+def _crosscheck_burned_subtitles(request, downloaded, source_url, temporary_dir, asr_cues, **kwargs):
+    # Optional OCR must never invalidate a usable transcript.
+    try:
+        return _try_burned_subtitles(request, downloaded, source_url, temporary_dir, asr_cues, **kwargs)
+    except Exception:
+        return asr_cues, {"status": "unavailable", "reason": "subtitle check failed"}
+
+
+def _try_burned_subtitles(
+    request: ReadRequest,
+    downloaded: dict,
+    source_url: str,
+    temporary_dir: str,
+    asr_cues: list[dict],
+    *,
+    allow_download: bool = True,
+) -> tuple[list[dict], dict]:
+    """Cross-check ASR cues against burned-in subtitles when the media has frames.
+
+    ASR stays the usable fallback: every failure here returns the original cues
+    plus a short status note instead of raising. Think of it as an extra witness
+    that shows up with a report, not a step that can sink the read.
+    """
+    try:
+        remaining = _remaining_work_seconds(request)
+    except MediaBudgetExceeded:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    budget = min(int(remaining), _BURNED_SUBTITLE_SECONDS)
+    if budget < 5:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    from importlib.util import find_spec
+
+    if find_spec("jieba") is None:
+        return asr_cues, {"status": "unavailable", "reason": "install the subtitle extra"}
+    try:
+        select_ocr_backend(request.ocr_backend or DEFAULT_OCR_BACKEND)
+    except RuntimeError as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+
+    media_path = str(downloaded.get("path") or "")
+    try:
+        streams = set(probe_media_streams(media_path, max_work_seconds=min(budget, 15)))
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if "video" not in streams:
+        if not allow_download or not request.ocr_profile:
+            return asr_cues, {"status": "skipped", "reason": "no frames available"}
+        spent = int(downloaded.get("downloaded_bytes") or Path(media_path).stat().st_size)
+        left = request.budget.max_download_bytes - spent
+        if left <= 0:
+            return asr_cues, {"status": "skipped", "reason": "download budget exhausted"}
+        video_download = _download_media(
+            request, "video", source_url, temporary_dir,
+            max_download_bytes=left, max_work_seconds=_remaining_work_seconds(request),
+        )
+        media_path = str(video_download.get("path") or "")
+
+    burned_start = max(request.scope.start_seconds or 0.0, float(asr_cues[0]["start"]))
+    burned_end = max(float(cue["end"]) for cue in asr_cues)
+    if request.scope.end_seconds is not None:
+        burned_end = min(burned_end, request.scope.end_seconds)
+    budget = min(budget, int(_remaining_work_seconds(request)))
+    if budget < 5 or burned_end <= burned_start:
+        return asr_cues, {"status": "skipped", "reason": "no remaining range or budget"}
+    try:
+        burned = extract_burned_subtitles(
+            media_path,
+            ocr_profile=request.ocr_profile or "balanced",
+            ocr_language=request.ocr_language or "auto",
+            ocr_backend=request.ocr_backend or "auto",
+            max_work_seconds=budget,
+            start_seconds=burned_start,
+            end_seconds=burned_end,
+            workers=4,
+        )
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if burned.get("status") != "ready":
+        return asr_cues, {
+            "status": str(burned.get("status") or "unavailable"),
+            "reason": str(burned.get("reason") or ""),
+        }
+    try:
+        checked = crosscheck_cues(asr_cues, burned["cues"])
+    except CrosscheckUnavailable as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    return checked["cues"], {
+        "status": checked["status"],
+        "term_map": checked["term_map"],
+        "replacements": checked["replacements"],
+        "diff_count": len(checked["diff"]),
+        "diff": checked["diff"][:20],
+        "diff_truncated": len(checked["diff"]) > 20,
+        "burned_cues": len(burned["cues"]),
+        "ocr_backend": burned.get("backend") or "",
+    }
 
 
 def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
@@ -10073,7 +10185,13 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             end_seconds=request.scope.end_seconds or downloaded.get("duration"),
             source_revision=asr_source_revision,
         )
-    cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        asr_cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        burned_check: dict = {}
+        if asr_cues:
+            asr_cues, burned_check = _crosscheck_burned_subtitles(
+                request, downloaded, source_url, temporary_dir, asr_cues
+            )
+    cues = asr_cues
     if not cues:
         if asr_result.get("status") == "partial":
             raise MediaBudgetExceeded("ASR reached its work budget before finding speech; retry to resume from its checkpoint")
@@ -10100,6 +10218,7 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             "media_download_ms": downloaded.get("elapsed_ms"),
             "automatic": False,
             "available_languages": [],
+            "burned_subtitle_crosscheck": burned_check,
             "cues": cues,
         },
     )
@@ -11354,6 +11473,8 @@ def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:
 
 def _read_public_page_with_retries(request: ReadRequest) -> ReadResponse:
     response = _read_public_page_once(request)
+    if any((e.details or {}).get("reader") == "douyin_comment" for e in response.errors):
+        return response
     for attempt in range(1, 2):
         if response.result != ReadResult.BLOCKED:
             break
@@ -11560,6 +11681,12 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             "Only public HTTP(S) URLs are allowed" + note,
             details={"reader": "url_guard"},
         )
+    locator = douyin_comment.target(source_url)
+    original = douyin_comment.target(request.source.url)
+    if original is not None and original != locator:
+        locator = {}
+    if locator is not None:
+        return douyin_comment.read_comment(request, locator, dns_cache)
     source_path = urlparse(source_url).path.lower()
     if is_collection_url(source_url):
         return _blocked(

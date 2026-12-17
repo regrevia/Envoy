@@ -242,3 +242,16 @@ Read only the added and modified passages for new claims. Review moved
 citations and affected units. A missing passage can reflect incomplete
 coverage. Verify before discarding any knowledge. Use a JSON output path for
 the full evidence and ID mapping. For an initial import omit `--previous-pack`.
+
+## Douyin page coverage
+
+| Page | Handling |
+| --- | --- |
+| Video or photo note | Read a single public work. Stop for login or a challenge. |
+| Comment or reply | Partial, tested on fixtures only. Preserve comment_id and reply_id on detail links. Require a matching work and visible comment IDs, plus parent binding for replies. The target comes first, then the parent. Only quote timestamps present in the source. |
+| Profile or collection | Discover visible works, then read selected items. |
+| Live or replay | No live capture. Read a published replay as a video if available. |
+
+With no locator, a work alone cannot identify a comment. Ask for the text or a screenshot. Never infer deletion from missing content.
+
+For Chinese ASR, the optional subtitle extra and a working OCR backend enable burned-in subtitle checks. Inspect burned_subtitle_crosscheck.diff for original and revised lines. An explicit OCR profile allows a video fetch for an audio-only download within the remaining budget.

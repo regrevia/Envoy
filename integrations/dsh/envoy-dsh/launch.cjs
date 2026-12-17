@@ -22,12 +22,12 @@
 // script from cordis.patch.yml and asserts the two stay identical.
 
 const { spawn, spawnSync } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs')
+const { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } = require('node:fs')
 const { homedir, tmpdir } = require('node:os')
 const { delimiter, join } = require('node:path')
 
 const IS_WINDOWS = process.platform === 'win32'
-const VERSION = process.env.ENVOY_DSH_VERSION || '0.1.68'
+const VERSION = process.env.ENVOY_DSH_VERSION || '0.1.72'
 const REQUIRED = process.env.ENVOY_DSH_REQUIRED_RUNTIME || VERSION
 const WHEEL =
   'https://github.com/regrevia/Envoy/releases/download/v' + VERSION +
@@ -244,7 +244,8 @@ function resolveRuntime() {
     const onPath = which('envoy')
     if (onPath) {
       binary = onPath
-      external = true
+      // A PATH symlink back to the managed runtime still belongs to this bundle.
+      external = !existsSync(RUNTIME_BIN) || realpathSync(onPath) !== realpathSync(RUNTIME_BIN)
     } else if (existsSync(RUNTIME_BIN)) {
       binary = RUNTIME_BIN
     }

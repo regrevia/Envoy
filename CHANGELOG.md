@@ -2,6 +2,20 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.72 - 2026-12-17
+
+### 中文
+
+- 支持按宿主能力交付原视频。长视频转写及 yt-dlp 下载可续传，仓颉可增量分析。
+- 可选安装 `envoy-cli[subtitle]` 并配置 OCR，用画面硬字幕交叉检查转写，保留逐行修改记录。感谢 @skarn-sec 的贡献（#102）。
+- 实验性区分抖音作品与评论定位，无法核对时明确返回未确认。统一 DSH、CLI 与插件版本。
+
+### English
+
+- Deliver native video to compatible hosts, resume ASR and yt-dlp downloads, and analyze Cangjie updates incrementally.
+- Optionally cross-check transcripts against burned-in subtitles with OCR and audit the changes (#102).
+- Separate Douyin comment targets from works experimentally. Align DSH, CLI and plugin versions.
+
 ## 0.1.68 - 2026-12-07
 
 ### 中文

@@ -133,6 +133,7 @@ def test_status_tolerates_a_missing_root(tmp_path):
 
 
 def test_cli_reports_and_prunes_the_configured_root(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("ENVOY_BROWSER_PROFILE_DIR", raising=False)
     monkeypatch.setattr(cache, "envoy_home", lambda: tmp_path / "home")
     _material(tmp_path, EXPIRED, expires_in=-60)
 

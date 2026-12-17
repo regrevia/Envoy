@@ -1,3 +1,3 @@
 """Framework-independent Envoy processing contracts."""
 
-__version__ = "0.1.68"
+__version__ = "0.1.72"
