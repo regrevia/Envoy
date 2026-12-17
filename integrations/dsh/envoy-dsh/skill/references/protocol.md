@@ -249,6 +249,15 @@ citations and affected units. A missing passage can reflect incomplete
 coverage. Verify before discarding any knowledge. Use a JSON output path for
 the full evidence and ID mapping. For an initial import omit `--previous-pack`.
 
+## Tieba and Weibo comments
+
+Use direct detail links. These patterns have browser fixture coverage only.
+
+- Tieba `/p/123?pn=2&pid=456&cid=789` identifies a floor and a nested reply. Preserve numeric anchors such as `/p/123#456`.
+- Weibo `/123/AbC9?comment_id=456&reply_id=789` or mobile `/detail/123?cid=456` identifies a visible target. Keep long IDs as strings.
+- For a sample of the discussion, use `/p/123#comments` or `/123/AbC9#comments`. Report `visible_subset` as up to 50 visible entries from the rendered page. Labels show [ID → parent ID]. Collapsed or unloaded replies may be missing.
+- Only `matched` verifies a specific target. A reply comes first, followed by the parent. On a challenge, follow the user action. For missing or ambiguous targets, ask for the text or a screenshot. Never substitute the post or infer deletion.
+
 ## Douyin page coverage
 
 | Page | Handling |

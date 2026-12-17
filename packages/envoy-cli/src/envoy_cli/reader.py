@@ -34,7 +34,7 @@ from urllib.parse import (
 from ._lazy_module import lazy_attr, lazy_module
 
 from .video import extract_public_subtitles, has_specialized_extractor
-from . import douyin_comment
+from . import comments
 from .burned_subtitles import extract_burned_subtitles
 from .subtitle_crosscheck import CrosscheckUnavailable, crosscheck_cues
 from .netpolicy import (
@@ -1625,7 +1625,7 @@ CHALLENGE_MARKER_MAX_CHARS = 400
 
 def _looks_like_access_challenge(title: str, text: str) -> bool:
     title_haystack = title.lower()
-    if any(marker in title_haystack for marker in CHALLENGE_MARKERS):
+    if title_haystack.strip() == "sina visitor system" or any(marker in title_haystack for marker in CHALLENGE_MARKERS):
         return True
     if len(text.strip()) > CHALLENGE_MARKER_MAX_CHARS:
         return False
@@ -2083,7 +2083,7 @@ def _resolve_short_video_url(
                     target = urlparse(current)
                     if target.hostname not in _SHORT_VIDEO_RETRY_HOSTS:
                         return source_url
-                    if douyin_comment.target(current) is not None:
+                    if comments.target(current) is not None:
                         return current
                     if re.fullmatch(r"/note/[0-9]+/?", target.path):
                         return current.split("?")[0].split("#")[0]
@@ -11523,7 +11523,7 @@ def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:
 
 def _read_public_page_with_retries(request: ReadRequest) -> ReadResponse:
     response = _read_public_page_once(request)
-    if any((e.details or {}).get("reader") in {"douyin_comment", "douyin_share"} for e in response.errors):
+    if any((e.details or {}).get("reader") in {"douyin_comment", "douyin_share", "tieba_comment", "weibo_comment"} for e in response.errors):
         return response
     for attempt in range(1, 2):
         if response.result != ReadResult.BLOCKED:
@@ -11756,12 +11756,12 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             r"/(?:video|note)/[0-9]+/?", target.path
         ):
             return _unverified_douyin_share(request)
-    locator = douyin_comment.target(source_url)
-    original = douyin_comment.target(request.source.url)
+    locator = comments.target(source_url)
+    original = comments.target(request.source.url)
     if original is not None and original != locator:
         locator = {}
     if locator is not None:
-        return douyin_comment.read_comment(request, locator, dns_cache)
+        return comments.read_comment(request, locator, dns_cache)
     source_path = urlparse(source_url).path.lower()
     if is_collection_url(source_url):
         return _blocked(

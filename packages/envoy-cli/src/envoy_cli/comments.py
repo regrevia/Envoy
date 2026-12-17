@@ -1,0 +1,200 @@
+"""Read only explicit, visible comment targets on a single detail page."""
+
+import re
+from urllib.parse import parse_qsl, urlencode, urlparse
+
+_KEYS = ("comment_id", "reply_id")
+_TIEBA = {"tieba.baidu.com"}
+_WEIBO = {"weibo.com", "www.weibo.com", "m.weibo.cn"}
+_DOUYIN = {"douyin.com", "www.douyin.com", "m.douyin.com"}
+_ID = re.compile(r"[0-9]{1,24}")
+
+
+def target(url):
+    parsed = urlparse(url)
+    host = parsed.hostname
+    if host not in _TIEBA | _WEIBO | _DOUYIN | {"v.douyin.com"}:
+        return None
+    tieba = host in _TIEBA
+    weibo = host in _WEIBO
+    section = (tieba or weibo) and parsed.fragment == "comments"
+    if tieba and not parsed.path.startswith("/p/"):
+        return None
+    if weibo and not re.match(r"/(?:[0-9]+|detail|status)/", parsed.path):
+        return None
+    names = {"pid": "comment_id", "cid": "reply_id", "spid": "reply_id"} if tieba else {
+        key: key for key in _KEYS
+    }
+    if weibo:
+        names["cid"] = "comment_id"
+    ids = {}
+    params = {}
+    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+        if key in names:
+            if names[key] in ids or not _ID.fullmatch(value):
+                return {}
+            if tieba and value == "0":
+                continue
+            ids[names[key]] = value
+            params[key] = value
+        elif tieba and key == "pn" and re.fullmatch("[1-9][0-9]{0,5}", value):
+            params[key] = value
+    if tieba and _ID.fullmatch(parsed.fragment):
+        if not ids:
+            ids["comment_id"] = params["pid"] = parsed.fragment
+        elif parsed.fragment not in ids.values():
+            return {}
+    if not ids and not section:
+        return None
+    if ids and ("comment_id" not in ids or ids.get("reply_id") == ids["comment_id"]):
+        return {}
+    if tieba:
+        work = re.fullmatch(r"/p/([0-9]{1,24})/?", parsed.path)
+        platform = "tieba"
+    elif weibo:
+        work = re.fullmatch(r"/(?:[0-9]+|detail|status)/([A-Za-z0-9]{1,32})/?", parsed.path)
+        platform = "weibo"
+    else:
+        work = re.fullmatch(r"/(?:video|note)/([0-9]{1,24})/?", parsed.path)
+        platform = "douyin"
+        host = "www.douyin.com"
+    if not work:
+        return {}
+    fragment = "comments" if not ids else parsed.fragment if tieba and _ID.fullmatch(parsed.fragment) else ""
+    clean = parsed._replace(scheme="https", netloc=host, path=parsed.path.rstrip("/"),
+                            params="", query=urlencode(params), fragment=fragment)
+    return {"platform": platform, "work_id": work[1], **ids, "url": clean.geturl()}
+
+
+def same_work(url, locator):
+    landed = urlparse(url)
+    source = urlparse(locator["url"])
+    hosts = _DOUYIN if locator["platform"] == "douyin" else {source.hostname}
+    return landed.hostname in hosts and landed.path.rstrip("/") == source.path
+
+
+def visible_comments(page, url):
+    locator = target(url)
+    if not locator or not same_work(str(page.url), locator):
+        return ()
+    try:
+        rows = page.evaluate(r"""target => {
+            const rows = [];
+            const tieba = target.platform === 'tieba';
+            const weibo = target.platform === 'weibo';
+            const ids = [target.comment_id, target.reply_id].filter(Boolean);
+            const selector = tieba ? '.l_post,.lzl_single_post' : weibo ?
+                '[data-comment-id],.list_li[comment_id],.comment-item[data-id],[id^="comment_"]' :
+                '[data-comment-id]';
+            const visible = el => el.checkVisibility({visibilityProperty:true, opacityProperty:true});
+            // Preserve decimal IDs longer than JavaScript's safe integer range.
+            const field = (el, key) => el?.getAttribute('data-field')?.match(
+                new RegExp('"' + key + '"\\s*:\\s*"?([0-9]+)"?(?=\\s*[,}])'))?.[1];
+            const idOf = el => tieba ? el.dataset.spid || field(el, 'spid') || el.dataset.pid || field(el, 'post_id') :
+                el.dataset.commentId || el.getAttribute('comment_id') || el.dataset.id ||
+                el.id.match(/^comment_([0-9]+)$/)?.[1];
+            for (const el of document.querySelectorAll(selector)) {
+                const id = idOf(el);
+                if (!id || !/^[0-9]{1,24}$/.test(id) || (ids.length && !ids.includes(id)) || !visible(el)) continue;
+                const root = el.closest('[data-aweme-id]');
+                let work = root?.dataset.awemeId;
+                if (tieba) {
+                    const post = el.closest('.l_post');
+                    if (!post || !post.closest('#j_p_postlist,.p_postlist')) continue;
+                    if (!ids.length && post === el && field(post, 'post_no') === '1') continue;
+                    work = field(post, 'thread_id') || target.work_id;
+                } else if (weibo) {
+                    const thread = el.closest('[data-status-id],.WB_feed_repeat,.comment-list,.comments,#comment');
+                    if (!thread) continue;
+                    work = el.closest('[data-status-id]')?.dataset.statusId || target.work_id;
+                }
+                if (work !== target.work_id) continue;
+                const body = tieba ? '.d_post_content,.lzl_content_main' :
+                    weibo ? '.WB_text,.comment-text,[data-comment-text],.weibo-text' :
+                    '[data-e2e="comment-content"],[data-comment-text]';
+                const bodies = [...el.querySelectorAll(body)]
+                    .filter(x => x.closest(selector) === el && !x.querySelector(selector) && visible(x));
+                const text = bodies.length === 1 ? bodies[0].innerText.trim() : '';
+                const ancestor = el.parentElement?.closest(selector);
+                const parent = el.dataset.parentId || el.getAttribute('root_comment_id') ||
+                    (ancestor && idOf(ancestor));
+                if (ancestor && parent !== idOf(ancestor)) continue;
+                if (!ids.length && !text) continue;
+                rows.push({id, work, parent, text:text.slice(0,4096), truncated:text.length > 4096});
+                if (rows.length >= (ids.length ? 3 : 50)) break;
+            }
+            return rows;
+        }""", locator)
+        return tuple(rows or ())
+    except Exception:
+        return ({"capture_failed": True},)
+
+
+def read_comment(request, locator, dns_cache):
+    from . import reader as r
+
+    platform = locator.get("platform")
+    if not platform:
+        host = urlparse(request.source.url).hostname
+        platform = "tieba" if host in _TIEBA else "weibo" if host in _WEIBO else "douyin"
+    name = platform + "_comment"
+
+    def blocked(status, message):
+        return r._blocked(request, r.ErrorCode.SOURCE_UNAVAILABLE, message,
+                          details={"reader": name, "comment_status": status})
+
+    if not locator:
+        return blocked("ambiguous", "No unique comment locator. Provide the comment text or screenshot.")
+    page, error = r._read_with_isolated_browser(request, locator["url"], dns_cache)
+    if error:
+        code = r._browser_read_failure_code(error)
+        return r._blocked(request, code, "Could not access the target comment.",
+                          action_required=code in {r.ErrorCode.CHALLENGE_REQUIRED, r.ErrorCode.AUTH_REQUIRED},
+                          details=r._browser_failure_details(error, {"reader": name}))
+    if not same_work(page.url, locator):
+        return blocked("work_mismatch", "Could not verify the requested work and comment.")
+    if any(row.get("capture_failed") for row in page.comments):
+        return blocked("capture_failed", "Unable to inspect the comment section. Retry or provide a screenshot.")
+    lines = []
+    section = "comment_id" not in locator
+    if section:
+        seen = set()
+        for row in page.comments:
+            if row.get("work") != locator["work_id"] or not row.get("text"):
+                continue
+            label = row["id"]
+            if label in seen:
+                return blocked("ambiguous", "Duplicate visible comment IDs. Cannot verify the thread.")
+            seen.add(label)
+            if row.get("parent"):
+                label += " → " + row["parent"]
+            lines.append(f'[{label}] {row["text"]}')
+        if not lines:
+            return blocked("not_visible", "No visible comments could be verified. The thread may be collapsed.")
+    for key in _KEYS:
+        if key not in locator:
+            continue
+        matches = [row for row in page.comments if row.get("work") == locator["work_id"]
+                   and row.get("id") == locator[key]]
+        if len(matches) > 1:
+            return blocked("ambiguous", "Multiple elements match the requested comment.")
+        if not matches or not matches[0].get("text"):
+            return blocked("not_visible", "Work opened, target comment not visible. Provide text or a screenshot.")
+        if key == "reply_id" and matches[0].get("parent") != locator["comment_id"]:
+            return blocked("ambiguous", "Cannot verify the reply's parent.")
+        lines.append(matches[0]["text"])
+    result = r._parse_text_source(request, {"url": locator["url"], "mime_type": "text/plain",
+                                           "data": "\n\n".join(lines if section else reversed(lines)).encode()})
+    result.coverage.modalities["text"].details.update(
+        reader=name, comment_status="visible_subset" if section else "matched", **locator
+    )
+    coverage = result.coverage.modalities["text"]
+    if section:
+        coverage.details.update(visible_count=len(lines), complete=False)
+        coverage.unresolved.append("Visible comments only. Collapsed or unloaded replies may be missing.")
+    if any(row.get("truncated") for row in page.comments):
+        coverage.unresolved.append("Long comment text was clipped at 4096 characters.")
+    if coverage.unresolved:
+        coverage.extraction = "partial"
+        result.result = r.ReadResult.PARTIAL
+    return result

@@ -112,6 +112,7 @@ separate them, including the ones that must reach a sibling instead.
 | Video or audio: native video, transcript, timeline, frames | `mcp__envoy__envoy_read`. |
 | Long article, report, PDF, or image post | `mcp__envoy__envoy_read`. |
 | Platform page needing scroll, cookies, or login: douyin.com, xiaohongshu.com, xhslink.com, bilibili.com, mp.weixin.qq.com, weibo.com | `mcp__envoy__envoy_read`; a plain fetch is known to fail there. |
+| Tieba or Weibo comments | Use `mcp__envoy__envoy_read` on the direct post link. Preserve comment IDs and numeric anchors. For a visible sample only, append `#comments` to a plain detail link. Never claim full coverage or infer deletion. See the comment examples in `references/protocol.md`. |
 | GitHub repo, tree, blob, commit, pull, or issue: `github.com/{owner}/{repo}`, `/tree/{ref}/{path}`, `/blob/{ref}/{path}#L10-L20`, `/commit/{sha}` | `mcp__envoy__envoy_read` takes the GitHub API path, no browser: repo tree, a file's bytes for a line range with its path, commit SHA, and content hash, the commit diff and stats, the PR or issue body and comments. A truncated tree or an unfetched file or review is named in `coverage.unresolved`; a permission 403 asks for access, a quota 403 gives the reset time. |
 | GitLab, Bitbucket, or a GitHub page the API path declines (wiki, gist raw, org listing) | Plain fetch. A rendered page gives the title and body, never the diff or the tree. |
 | Short static page, nothing pasted | Plain fetch first; escalate only on the evidence listed below. |
