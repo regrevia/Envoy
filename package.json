@@ -1,6 +1,6 @@
 {
   "name": "envoy-dsh",
-  "version": "0.1.73",
+  "version": "0.1.74",
   "private": true,
   "description": "Read material the host cannot get itself: pages, PDFs, video, Office documents — returned as evidence with locators.",
   "license": "Apache-2.0",

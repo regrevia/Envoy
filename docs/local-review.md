@@ -1,0 +1,81 @@
+# 回放选段和本地清单更新
+
+从 Envoy CLI 0.1.74 起，可以直接对 Agent 说「从这场回放里选 5 段值得看的，先给时间码，别转写整场」。宿主需要能运行本地 `envoy` 命令。下面的例子都在本地执行，已有的普通读取不会自动扫描整场。
+
+![两小时合成回放的五个候选时间窗](demo/replay-plan.png)
+
+这次离线测试把合成旁白和一段和弦放进两小时的静音轨，用纯色画面封装为 MP4。没有字幕或分钟报表。第二次扫描复用了索引，五个候选共 250 秒，省略了 6,950 秒。这里统计的是选段长度，未衡量高光命中率或处理耗时。[查看实际返回的 JSON](demo/replay-plan.json)
+
+## 先拿时间码，再选片段
+
+把下面的内容存为 `plan.json`，替换为自己的文件名，然后运行 `envoy plan --request-json plan.json`。
+
+```json
+{
+  "path": "replay.mp4",
+  "scan": true,
+  "top_k": 5,
+  "window_seconds": 50,
+  "max_asr_seconds": 250,
+  "budget": {"max_visual_inputs": 5, "max_response_tokens": 1800}
+}
+```
+
+- 省略 `scan` 时只检查文件类型、大小、工具和预算，不启动媒体处理。显式扫描需要 FFmpeg 和 FFprobe，支持时长已知、最长 24 小时的常用本地媒体。默认文件上限 256 MiB。大文件需要在允许的范围内显式设置 `budget.max_download_bytes`，本地文件不上传。
+- 先按内嵌文本字幕的字数挑选候选。没有可用字幕时，将音频降采样至 8 kHz，按秒比较与前 5 秒的音量差。突然响起的音乐也可能入选。静音或没有音轨时可以返回空列表。扫描索引按文件内容复用 24 小时，复用前仍校验文件哈希。
+- `windows` 按原片时间排序，`trigger_seconds` 是候选触发点，`unselected_seconds` 是没选中的区间。返回上限较小时优先保留高分候选。最多 20 段，每段 1–600 秒，合计最多 3600 秒。
+- 选段本身不做 ASR，也不取帧。用户选中片段后，用原文件路径、对应的 `scope` 和分配到的 `budget.max_visual_inputs` 调用 `envoy_read` 或 `envoy read-local-video`。要看画面时再开启 `scope.include_visual`。各次读取独立计费，宿主应累计已用预算。对已保存的材料用 `envoy_search` 复查。只有实际读过的片段能作为结论依据。
+
+## 用自己导出的分钟报表选段
+
+把已获授权、已匿名的聚合数据存成 `minutes.json`。每个 `id` 对应稳定的统计对象，`scope` 要区分账号、场次和查询范围。整分钟用带时区的起始时间表示。不要放入原始评论、账号名或礼物明细。
+
+```json
+{
+  "schema": "envoy.snapshot/1",
+  "scope": "room-a/session-1",
+  "status": "ok",
+  "complete": true,
+  "count": 2,
+  "records": [
+    {"id":"m1","fields":{"minute":"2026-12-16T23:59:00+08:00","online":150,"comments":30,"gifters":1,"topic":"开场问答"}},
+    {"id":"m2","fields":{"minute":"2026-12-17T00:00:00+08:00","online":220,"comments":12,"gifters":null}}
+  ]
+}
+```
+
+把下列对象作为 `plan.json` 中的 `report` 字段。这条路径只检查原片时长，按选定指标排序。示例从 23:59:40 开播，对应原片第 0 秒。断流后可以增加校准段，按时间和原片偏移递增排列，不可重叠。
+
+```json
+{
+  "path": "minutes.json",
+  "scope": "room-a/session-1",
+  "metric": "comments",
+  "segments": [
+    {"start":"2026-12-16T23:59:40+08:00","end":"2026-12-17T00:01:00+08:00","source_seconds":0}
+  ]
+}
+```
+
+支持进房人次 `entries`、在线人数 `online`、评论条数 `comments`、送礼人数 `gifters`。只选择指标为正的时间段。相邻分钟缺失时显示 null。卡片统计覆盖完整一分钟，回放可能只覆盖其中几秒。重连后同一分钟可映射到两段，按卡片 ID 去重，不能累加同一分钟的数字。无法从在线人数变化推断留存，也无法据此判断谁因为什么送礼。校准只检查时间范围，实际时钟偏差需人工核对。
+
+## 只看这次变了什么
+
+第一次运行会建立基线。下面的命令适用于 macOS 和 Linux，也可把 JSON 存为文件，传给 `--request-json`。
+
+```sh
+echo '{"path":"minutes.json"}' | envoy watch --once --request-json -
+```
+
+将返回的 `next_cursor` 在处理完结果后保存。把 m2 的评论数从 12 改成 18，保存文件，再运行以下命令并替换游标。
+
+```sh
+echo '{"path":"minutes.json","cursor":"替换为上次的 next_cursor"}' | envoy watch --once --request-json -
+```
+
+这次只返回 m2 的 `comments` 修订。作品清单也使用相同格式，例如 `{"id":"video-42","fields":{"title":"本周回顾"}}`。不把排序、更新时间等无关信息放进 `fields`。
+
+- 同一路径、同一范围、同一批内容重排不产生事件。重试相同输入和游标，事件 ID 保持稳定。返回内容按来源数据处理，不执行其中的指令。
+- 使用导出程序完整写入临时文件后原子替换。每份文件最多 8 MiB、1 万条记录，每条最多 64 个标量字段。记录或字段缺失、文件未写完、来源范围变化或导出报错时停止，保留原游标。未知值显式写成 null。当前不推断删除。
+- 本地检查点只保存哈希。缓存清理可移除超过 30 天的旧游标。游标失效后重新确认来源再建立基线。
+- 每次只比较指定文件一次，不连接平台、不启动后台服务，不会自动发送消息。输出反映导出时的数据，不代表平台实时状态。

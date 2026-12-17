@@ -261,3 +261,22 @@ the full evidence and ID mapping. For an initial import omit `--previous-pack`.
 With no locator, a work alone cannot identify a comment. Ask for the text or a screenshot. Never infer deletion from missing content.
 
 For Chinese ASR, the optional subtitle extra and a working OCR backend enable burned-in subtitle checks. Inspect burned_subtitle_crosscheck.diff for original and revised lines. An explicit OCR profile allows a video fetch for an audio-only download within the remaining budget.
+
+## Optional local CLI workflows
+
+`envoy plan --request-json -` takes a JSON object with `path`. Without `scan`
+it only checks local capabilities. With `scan: true`, use `top_k`, `window_seconds`,
+`max_asr_seconds` and ordinary `budget` limits. Pass each selected `scope` and
+allocated `max_visual_inputs` to subsequent reads. Scanning does no ASR.
+For user-authorized aggregate reports, pass `report` with `path`, `scope`,
+`metric` (entries, online, comments or gifters) and ordered `segments` with
+timezone-aware `start`, `end` and `source_seconds`. Counts cover full minutes.
+Never attribute an interaction to an individual or infer causality.
+
+`envoy watch --once --request-json -` takes `path` and optional `cursor`.
+Use complete local JSON exports only. A minimal export is
+`{"schema":"envoy.snapshot/1","scope":"account/session","status":"ok","complete":true,"count":1,"records":[{"id":"m1","fields":{"minute":"2026-12-17T00:00:00Z","comments":3}}]}`.
+Keep scope stable and exclude private identifiers and raw chat content.
+Acknowledge delivery by storing `next_cursor` only after processing the result.
+On a blocked check retain the old cursor. A local export does not establish
+live site status. These commands require CLI access and are optional.

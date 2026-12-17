@@ -82,6 +82,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"envoy-cli {__version__} (core {core_version})")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    plan = subparsers.add_parser("plan", help="inspect a local source or explicitly scan for replay windows")
+    plan.add_argument("--request-json", required=True, help="local plan request file or '-' for stdin")
+    watch = subparsers.add_parser("watch", help="compare a complete local export with a saved cursor")
+    watch.add_argument("--once", action="store_true", required=True, help="check once, without a background service")
+    watch.add_argument("--request-json", required=True, help="snapshot path and optional cursor as JSON file or '-'")
+
     read = subparsers.add_parser("read", help="read a public link")
     read.add_argument("--request-json", required=True, help="read an envoy.read/1 request from this path or '-' for stdin")
     read.add_argument(
@@ -1170,6 +1176,27 @@ def _run_knowledge(args) -> int:
 
 def main(argv: Optional[list[str]] = None, stdin: Optional[str] = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command in {"plan", "watch"}:
+        import subprocess
+        from .local_watch import watch
+        from .media import MediaBudgetExceeded
+        from .replay_plan import plan
+
+        try:
+            data = json.loads(stdin) if args.request_json == "-" and stdin is not None else _read_json_argument(args.request_json)
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object")
+            _print_json((plan if args.command == "plan" else watch)(data))
+            return 0
+        except (subprocess.TimeoutExpired, TimeoutError, MediaBudgetExceeded):
+            message = "Local processing exceeded max_work_seconds"
+        except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, UnicodeError, RecursionError,
+                state_storage.StateUnavailable, OverflowError):
+            message = "Local input unavailable or incomplete. Keep the previous cursor."
+        except ValueError as exc:
+            message = str(exc) if type(exc) is ValueError else "Invalid request or budget"
+        _print_json({"result": "blocked", "error": message})
+        return 2
     if args.command == "discover":
         try:
             print(json.dumps(discover_profile(

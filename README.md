@@ -25,11 +25,13 @@
 
 已验证适配 **Claude Code**、**Codex**、**DeepSeek Harness**。
 
-> 同一条链接、同一个模型，安装 Envoy 后能读到的链接从 22% 暴涨到 92%。
+> **两小时回放，先看哪五段？** 在含旁白、静音和音乐的合成样片上，Envoy 选出 5 段各 50 秒的候选，保留原片时间码。你可以只复核感兴趣的片段，也可以按自己的分钟报表找评论高峰。[试试回放选段和清单更新](docs/local-review.md)
 
 Envoy 以本地命令行 `envoy` 和 Claude Code / Codex / DeepSeek Harness 的插件与 skills 交付，安装后即可在本机运行。
 
 ## 演示
+
+[![两小时回放的五个候选片段](docs/demo/replay-plan.png)](docs/local-review.md)
 
 60 秒演示：一条真实链接 → 直接拿到 `[mm:ss]` 字幕片段 → 没读到的范围显式列为待覆盖（读 TED 演讲 0–30 秒）。
 
@@ -115,11 +117,11 @@ envoy browser prune     # 回收旧版本浏览器下载（升级几次后缓存
 
 ## 评测
 
-同一条链接、同一个模型，只差装不装 Envoy：20 个任务包 × 3 轮提问，每臂 60 轮，题目与来源冻结在 `benchmarks/fixed-set-v1`。
+两组使用相同模型和题目，每组 20 个任务包 × 3 轮提问。两组时间上限不同，未人工判定答案正确性。正常结束率仅反映任务执行情况。题目与来源冻结在 `benchmarks/fixed-set-v1`。
 
 | 发生了什么 | 没装 Envoy | 装了 Envoy |
 | --- | --- | --- |
-| 进程正常结束并完成读取 | 22%（13/60） | **92%（55/60）** |
+| 进程正常结束且未报告无法读取 | 22%（13/60） | **92%（55/60）** |
 | 跑到超时也没结论 | 68%（41/60） | **0%** |
 | 答案至少命中一条参考事实关键词 | 23%（14/60） | **82%（49/60）** |
 | 参考事实关键词覆盖率 | 9.1%（47/516） | **38.2%（197/516）** |
@@ -185,7 +187,7 @@ Or write nothing at all: when a video or a note is worth keeping, hand the link 
 
 Verified on **Claude Code**, **Codex**, and **DeepSeek Harness**.
 
-> Same link, same model: after installing Envoy, readable links jump from 22% to 92%.
+> **Which five moments should I review first?** On a two-hour synthetic replay, Envoy proposed five 50-second windows before any transcription. Review only the windows you choose. [Examples](docs/local-review.md)
 
 Envoy ships as the local `envoy` command plus plugins and skills for Claude Code, Codex, and DeepSeek Harness. Install it once and run the complete link-reading workflow on your machine.
 
@@ -285,11 +287,11 @@ The browser runs headlessly and asks you to take over only for login or verifica
 
 ### Evaluation
 
-Same link, same model, the only difference is whether Envoy is installed: 20 task packages × 3 questions per arm (60 turns each) on a frozen package (`benchmarks/fixed-set-v1`).
+Exploratory comparison with the same model and tasks. Time limits differed and correctness was not reviewed by humans. The test used 20 task packages × 3 questions per arm (60 turns each) on a frozen package (`benchmarks/fixed-set-v1`).
 
 | What happens | Without Envoy | With Envoy |
 | --- | --- | --- |
-| Ends normally and completes the read | 22% (13/60) | **92% (55/60)** |
+| Ends normally without reporting it could not read | 22% (13/60) | **92% (55/60)** |
 | Times out with no answer | 68% (41/60) | **0%** |
 | Answer hits at least one reference-fact keyword | 23% (14/60) | **82% (49/60)** |
 | Share of reference-fact keywords hit | 9.1% (47/516) | **38.2% (197/516)** |

@@ -1,0 +1,79 @@
+{
+  "result": "ready",
+  "duration_seconds": 7200.0,
+  "source_revision": "98a5d2c823bcfb6c03e452e8413bab27cfc7380e5da552f9a2325fafa00df69a",
+  "scan_cache_hit": true,
+  "selection": "audio_rise_db",
+  "windows": [
+    {
+      "scope": {
+        "start_seconds": 140,
+        "end_seconds": 190
+      },
+      "max_visual_inputs": 1,
+      "trigger_seconds": 165
+    },
+    {
+      "scope": {
+        "start_seconds": 1395,
+        "end_seconds": 1445
+      },
+      "max_visual_inputs": 1,
+      "trigger_seconds": 1420
+    },
+    {
+      "scope": {
+        "start_seconds": 2995,
+        "end_seconds": 3045
+      },
+      "max_visual_inputs": 1,
+      "trigger_seconds": 3020
+    },
+    {
+      "scope": {
+        "start_seconds": 4230,
+        "end_seconds": 4280
+      },
+      "max_visual_inputs": 1,
+      "trigger_seconds": 4255
+    },
+    {
+      "scope": {
+        "start_seconds": 6035,
+        "end_seconds": 6085
+      },
+      "max_visual_inputs": 1,
+      "trigger_seconds": 6060
+    }
+  ],
+  "unselected_seconds": [
+    [
+      0,
+      140
+    ],
+    [
+      190,
+      1395
+    ],
+    [
+      1445,
+      2995
+    ],
+    [
+      3045,
+      4230
+    ],
+    [
+      4280,
+      6035
+    ],
+    [
+      6085,
+      7200.0
+    ]
+  ],
+  "planned_seconds": 250,
+  "asr_seconds_used": 0,
+  "frames_used": 0,
+  "note": "Candidates only. Verify speech and images before claiming a highlight."
+}

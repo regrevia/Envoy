@@ -2,12 +2,12 @@
 
 ## 支持版本 / Supported versions
 
-安全修复以最新发布版本为准。当前支持 **0.1.73**；请先升级到最新 release，
+安全修复以最新发布版本为准。当前支持 **0.1.74**；请先升级到最新 release，
 再确认问题是否仍然存在。历史版本、个人 fork、`dev` 分支和未发布修改不保证
 获得回补。
 
 Security fixes target the latest release. The currently supported version is
-**0.1.73**. Older releases, personal forks, the `dev` branch, and unpublished
+**0.1.74**. Older releases, personal forks, the `dev` branch, and unpublished
 modifications are not guaranteed to receive backports.
 
 ## 私密报告 / Report privately

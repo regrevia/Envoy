@@ -441,6 +441,17 @@ report that gap rather than claiming the entire note was read. This image-note
 route is experimental, not general Xiaohongshu video support. Unattributed page
 or recommendation videos never enter video ASR as evidence for the note.
 
+## Local replay review and updates
+
+When the user asks which moments to inspect in a long local recording, use
+`envoy plan --request-json -` if the CLI is available. Send the local `path`
+and `scan: true`. Start with at most five 50-second windows. Use the returned
+original-clock scopes with the normal read tool for the requested excerpts.
+A candidate is a lead, never proof of a highlight. Label unreviewed ranges.
+For changes to a complete local export use `envoy watch --once --request-json -`.
+See the protocol for the report format and cursor handling. Do not start a
+background service or expose implementation choices unless the user asks.
+
 ## Common Video Links
 
 Send YouTube (including `music.youtube.com/watch` and `youtube-nocookie.com/embed/<id>`),

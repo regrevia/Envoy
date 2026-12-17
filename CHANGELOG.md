@@ -2,6 +2,23 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.74 - 2026-12-17
+
+![两小时回放选段实测](https://raw.githubusercontent.com/regrevia/Envoy/v0.1.74/docs/demo/replay-plan.png)
+
+### 中文
+
+- **先选时间段，再看回放。** `envoy plan` 可以在本机按内嵌字幕或音量变化选出互不重叠的片段，也可以按脱敏分钟报表找评论、进房、在线或送礼高峰。保留原片时间码，标出未选区间，扫描阶段不做转写或抽帧。
+- **只看本次更新。** `envoy watch --once` 对比两份本地清单，首次建立基线，之后只报告新增和修订。排序变化不重复通知，导出不完整时保留旧游标。
+- 抖音作品详情排除推荐区，主页发现共用总时限并隐藏底层 URL 日志。后台受阻时提示暂停，用户选择接手后再打开登录窗口。
+- [回放与本地更新示例](https://github.com/regrevia/Envoy/blob/v0.1.74/docs/local-review.md) · [安装](https://github.com/regrevia/Envoy#安装)
+
+### English
+
+- Pick non-overlapping review windows using embedded captions, audio changes or a calibrated local report. Scanning runs locally without ASR or frame extraction.
+- Compare complete local exports with `envoy watch --once`. Reordering produces no events, and incomplete inputs leave the prior cursor intact.
+- Scope Douyin evidence to the selected work, bound discovery time across retries and pause background reads for user handoff.
+
 ## 0.1.73 - 2026-12-17
 
 ### 中文

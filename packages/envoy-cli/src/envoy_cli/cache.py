@@ -493,6 +493,8 @@ def _enumerate_cache(root: Path, current: float, home: Path | None) -> dict:
     # only lifetime question. Their lock files go with the entry they guard.
     shared: dict[str, dict] = {}
     for key, name, max_age in (
+        ("replay_scans", "replay-scans", 86400),
+        ("watch_cursors", "watch-cursors", 30 * 86400),
         ("github_index", GITHUB_INDEX_DIR, GITHUB_INDEX_MAX_AGE_SECONDS),
         ("http_cache", HTTP_CACHE_DIR, HTTP_CACHE_MAX_AGE_SECONDS),
     ):

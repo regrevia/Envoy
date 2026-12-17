@@ -24,6 +24,12 @@ server.
 
 [中文快速安装](../README.md) · [Envoy 安装指南](../../skills/envoy/INSTALL.md)
 
+## Review a replay locally
+
+With local CLI access, ask the agent to find five moments to inspect in a long
+recording. Envoy can also compare complete local exports and report only new
+or revised rows. [Try the replay and update examples](https://github.com/regrevia/Envoy/blob/main/docs/local-review.md).
+
 ## Distill any link
 
 Hand the link to the agent and get the thing out: Markdown, a wiki page, a
