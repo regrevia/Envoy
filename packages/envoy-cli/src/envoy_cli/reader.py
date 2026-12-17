@@ -11651,7 +11651,6 @@ def _attach_github_material(
     return response.model_copy(update={"material_id": material_id})
 
 
-@_serialize_read_request
 def _unverified_douyin_share(request):
     return _blocked(
         request, ErrorCode.SOURCE_UNAVAILABLE,
@@ -11660,6 +11659,7 @@ def _unverified_douyin_share(request):
     )
 
 
+@_serialize_read_request
 def _read_public_page_once(request: ReadRequest) -> ReadResponse:
     dns_cache: dict[str, str] = {}
     source_url = _resolve_short_video_url(request.source.url, dns_cache)
