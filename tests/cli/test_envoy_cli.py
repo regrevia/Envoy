@@ -3041,3 +3041,26 @@ def test_zero_retention_does_not_advertise_expandable_content(tmp_path, monkeypa
         for item in response["coverage"]["modalities"]["text"]["unresolved"]
     )
     assert list(tmp_path.glob("mat-*.json")) == []
+
+
+def test_filtered_images_are_not_budget_omissions(monkeypatch):
+    from envoy_cli import reader
+
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda url, *_: "invalid" not in url)
+    for names, limit, hint in [
+        (["icon", "logo", "avatar", "btn", "chart", "photo", "invalid"], 12, False),
+        (list("abcdefg"), 2, True),
+    ]:
+        html = "<p>Article with photographic evidence and charts</p>" + "".join(
+            f'<img src="https://cdn.example.org/{name}.png">' for name in names
+        )
+        monkeypatch.setattr(reader, "_fetch_html", lambda *a, **kw: ("https://example.org/", html))
+        result = reader.read_public_page(reader.ReadRequest(
+            request_id=f"images-{limit}", source={"url": "https://example.org/"},
+            host_capabilities={"image_input": "uri"}, budget={"max_visual_inputs": limit},
+        ))
+        assert len(result.resources) == 2
+        notes = " ".join(result.coverage.unresolved)
+        assert ("raise it to 7" in notes) == hint
+        if not hint:
+            assert "4 interface decorations" in notes and "1 duplicate or unavailable" in notes

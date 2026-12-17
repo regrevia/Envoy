@@ -2,6 +2,19 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.73 - 2026-12-17
+
+### 中文
+
+- 抖音短链落到推荐页时停止读取，提示补充作品直链，避免误将推荐内容当成目标作品（#104）。
+- 仅在可用图片确实超过上限时建议增加预算，分别说明装饰、敏感链接及不可用图片（#105）。
+- 本地视频超限时给出文件大小、限制与裁段建议，说明时间窗不改变整文件的大小限制（#106）。
+
+### English
+
+- Stop on unresolved Douyin shares and request a direct link instead of returning recommendations.
+- Separate image filtering from budget limits and report actionable local video size limits.
+
 ## 0.1.72 - 2026-12-17
 
 ### 中文

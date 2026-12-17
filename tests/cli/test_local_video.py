@@ -195,7 +195,7 @@ def test_local_video_rejects_symlinks_and_files_over_input_budget(tmp_path):
 
     with pytest.raises(ValueError, match="symbolic links"):
         validate_local_video_path(symlink, max_bytes=10)
-    with pytest.raises(ValueError, match="input byte budget"):
+    with pytest.raises(ValueError, match="input byte budget.*5 bytes.*max_download_bytes=4"):
         validate_local_video_path(video_file, max_bytes=4)
 
     request = LocalVideoReadRequest.model_validate({

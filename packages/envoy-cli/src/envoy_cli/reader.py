@@ -2035,8 +2035,14 @@ def _resolve_short_video_url(
                         *_SHORT_TIKTOK_VIDEO_HOSTS,
                     }:
                         return source_url
-                if not tiktok and douyin_comment.target(current) is not None:
-                    return current
+                if not tiktok:
+                    target = urlparse(current)
+                    if target.hostname not in _SHORT_VIDEO_RETRY_HOSTS:
+                        return source_url
+                    if douyin_comment.target(current) is not None:
+                        return current
+                    if re.fullmatch(r"/note/[0-9]+/?", target.path):
+                        return current.split("?")[0].split("#")[0]
                 is_video = (
                     classify_public_url(current) == "video_page"
                     if tiktok else _url_is_video_page(current)
@@ -11473,7 +11479,7 @@ def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:
 
 def _read_public_page_with_retries(request: ReadRequest) -> ReadResponse:
     response = _read_public_page_once(request)
-    if any((e.details or {}).get("reader") == "douyin_comment" for e in response.errors):
+    if any((e.details or {}).get("reader") in {"douyin_comment", "douyin_share"} for e in response.errors):
         return response
     for attempt in range(1, 2):
         if response.result != ReadResult.BLOCKED:
@@ -11646,6 +11652,14 @@ def _attach_github_material(
 
 
 @_serialize_read_request
+def _unverified_douyin_share(request):
+    return _blocked(
+        request, ErrorCode.SOURCE_UNAVAILABLE,
+        "Could not identify the shared work. Provide a direct Douyin /video/ or /note/ link.",
+        details={"reader": "douyin_share", "failure_kind": "target_unverified"},
+    )
+
+
 def _read_public_page_once(request: ReadRequest) -> ReadResponse:
     dns_cache: dict[str, str] = {}
     source_url = _resolve_short_video_url(request.source.url, dns_cache)
@@ -11681,6 +11695,23 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             "Only public HTTP(S) URLs are allowed" + note,
             details={"reader": "url_guard"},
         )
+    if urlparse(request.source.url).hostname == "v.douyin.com":
+        target = urlparse(source_url)
+        if target.hostname == "v.douyin.com":
+            page, error = _read_with_isolated_browser(request, source_url, dns_cache)
+            if error:
+                code = _browser_read_failure_code(error)
+                return _blocked(
+                    request, code, "Unable to verify the Douyin share target.",
+                    action_required=code in {ErrorCode.CHALLENGE_REQUIRED, ErrorCode.AUTH_REQUIRED},
+                    details=_browser_failure_details(error, {"reader": "douyin_share"}),
+                )
+            target = urlparse(page.url)
+            source_url = page.url
+        if target.hostname not in _SHORT_VIDEO_RETRY_HOSTS or not re.fullmatch(
+            r"/(?:video|note)/[0-9]+/?", target.path
+        ):
+            return _unverified_douyin_share(request)
     locator = douyin_comment.target(source_url)
     original = douyin_comment.target(request.source.url)
     if original is not None and original != locator:
@@ -12421,6 +12452,11 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 text = _clean_text(parser.text_parts)
             elif retry_error is not None and browser_error is None:
                 browser_error = retry_error
+        if urlparse(request.source.url).hostname == "v.douyin.com" and (
+            urlparse(final_url).hostname not in _SHORT_VIDEO_RETRY_HOSTS
+            or urlparse(final_url).path.rstrip("/") != urlparse(source_url).path.rstrip("/")
+        ):
+            return _unverified_douyin_share(request)
         safe_source_url = _redact_url(final_url)
         image_note_page = (
             urlparse(final_url).hostname in {"douyin.com", "www.douyin.com"}
@@ -12511,8 +12547,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             final_url,
             dns_cache,
         )
-        selected_images = image_candidates[:visual_budget]
         safe_images = safe_image_catalog[:visual_budget]
+        selected_images = [item["image"] for item in safe_images]
+        budget_omissions = len(safe_image_catalog) - len(safe_images)
+        unavailable = len(image_candidates) - skipped_sensitive_images - len(safe_image_catalog)
         image_note_ocr: dict[str, str] = {}
         image_local_files: dict[str, tuple[Path, str]] = {}
         gallery_ocr_active = bool(
@@ -12618,14 +12656,17 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                     inlined_dir = str(next(iter(image_local_files.values()))[0].parent)
                 except (StopIteration, IndexError):
                     inlined_dir = ""
-            image_coverage_note = (
-                f"{len(safe_images)} of {len(parser.images)} source images were inlined"
-                f"; {omitted_images} did not fit budget.max_visual_inputs={visual_budget}"
-            f" (raise it to {len(parser.images)} to inline them)"
-            )
+            image_coverage_note = f"{len(safe_images)} of {len(parser.images)} source images were inlined"
+            if ui_images_excluded:
+                image_coverage_note += f"; {ui_images_excluded} interface decorations excluded"
             if skipped_sensitive_images:
+                image_coverage_note += f"; {skipped_sensitive_images} sensitive URLs omitted"
+            if unavailable:
+                image_coverage_note += f"; {unavailable} duplicate or unavailable"
+            if budget_omissions:
                 image_coverage_note += (
-                    f"; {skipped_sensitive_images} were skipped as non-public addresses"
+                    f"; {budget_omissions} did not fit budget.max_visual_inputs={visual_budget}"
+                    f" (raise it to {len(safe_image_catalog)} to inline them)"
                 )
             if inlined_dir:
                 image_coverage_note += f"; the inlined files are under {inlined_dir}"
@@ -13049,7 +13090,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                             ),
                             *(
                                 ["Image input budget limited returned images"]
-                                if len(selected_images) < len(image_candidates)
+                                if budget_omissions
                                 else []
                             ),
                             *(
@@ -13066,9 +13107,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                             ),
                             *(
                                 ["Some image resources could not be safely delivered"]
-                                if len(resources) < len(parser.images)
-                                and not skipped_sensitive_images
-                                and len(selected_images) == len(parser.images)
+                                if unavailable or len(resources) < len(safe_images)
                                 else []
                             ),
                         ],
