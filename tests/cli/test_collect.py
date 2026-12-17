@@ -399,7 +399,7 @@ def test_a_youtube_playlist_is_enumerated_through_flat_metadata(monkeypatch, tmp
     monkeypatch.setattr("envoy_cli.media.guard_yt_dlp_client", lambda _ydl: None)
     monkeypatch.setattr(collections, "proxy_plan", lambda: [None])
 
-    result = collections.discover_profile(YOUTUBE_PLAYLIST, limit=5)
+    result = collections._discover_profile(YOUTUBE_PLAYLIST, limit=5)
 
     assert result["platform"] == "youtube"
     assert result["cursor_mode"] == "yt_dlp_flat_metadata"

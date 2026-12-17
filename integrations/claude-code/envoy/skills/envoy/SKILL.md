@@ -333,11 +333,12 @@ The request must include:
   frames or the source file must outlive the read
 
 Do not put API keys, cookies, browser profile paths, passwords, SMS codes,
-or full chat history in tool requests. When a page requires login, call
+or full chat history in tool requests. When a page requires login, pause the
+affected items and offer a handoff. Only after the user chooses sign-in, call
 `envoy_auth` with `action: "open"` and the blocked `action_id` or URL. The user
 signs in on the site's page in a local browser window. If the user prefers
 to scan, set `visible: false` and show the site's QR code only if
-`picture_markdown` is available to the user. Otherwise use the visible window.
+`picture_markdown` is available to the user. If no QR is available, ask before opening a window.
 After the user finishes, call `action: "status"`. Continue with `envoy_read`
 when the status is `verified`. If verification fails, report the reason and
 keep the items paused. `action: "cancel"` closes the sign-in browser.
@@ -554,8 +555,7 @@ action returns `challenge_required` instead of `empty_content`. Envoy opens a
 visible window only when a human runs the CLI in their own interactive terminal
 (stdin and stdout are both a TTY) and explicitly opts in with
 `ENVOY_VISIBLE_BROWSER=1`; under an agent or MCP host there is no TTY, so the
-runtime refuses and stays headless, then waits for the human within the
-request's `max_work_seconds` budget (180 seconds by default).
+runtime stays headless. The read has a `max_work_seconds` budget (180 seconds by default).
 No host browser automation tool is required.
 
 A long recording needs more of that budget than a page does. A one-hour video
@@ -649,15 +649,16 @@ do not merge page chapter summaries into speech transcripts or imply that a
 sparse frame sample covers the full video. The model, not Envoy, performs
 cross-evidence interpretation and any requested entity/location verification.
 
-For a public article that opens in a verification interstitial, Envoy opens its
-isolated browser in the foreground and waits for the user to complete the
-normal login or verification flow. Never automate solving or bypassing a
-CAPTCHA/security challenge, export cookies, or send private browser state to
-the host model. The isolated profile is stored locally with user-only
-permissions (POSIX mode `0700`; Windows inherits the user's home-directory
-ACL) and is not the user's personal browser profile. If the request reaches
-its work-time limit first, that browser window closes with the request; retry
-the link to reopen the same isolated profile and continue verification.
+Keep background reads in the background. A blocked read or an empty page
+does not authorize desktop control, foreground tabs, clicks or navigation in
+the user's browser. Return verified partial results and the pending action.
+Checking progress must never open a page. In background-only mode, leave the
+task paused until the user explicitly chooses a handoff. Never navigate or
+close a tab the user owns or has taken over. After handoff, verify the original
+target and relevant account before resuming. If either is uncertain, stop.
+During an explicit handoff, Envoy waits for the user to complete sign-in.
+Never automate solving or bypassing a challenge or send private browser state
+to the model. The isolated profile stays in a user-only local directory.
 
 If Chromium is not installed, setup failed, or the page remains unavailable
 after normal interaction, report the exact access boundary and which requested
@@ -728,10 +729,8 @@ login/CAPTCHA/anti-bot challenges, or claim unsupported source coverage.
 
 These are hard rules, not preferences:
 
-- Never set `ENVOY_VISIBLE_BROWSER`, and never run a command that opens a
-  foreground window. Visible mode exists only for a human at their own
-  interactive terminal; the runtime refuses it when stdin or stdout is not a
-  TTY, so an agent that tries it only burns the request.
+- Never set `ENVOY_VISIBLE_BROWSER` or open a foreground window during a read.
+  A separate, user-selected sign-in handoff may use `envoy_auth`.
 - When a response carries `needs_user_action` or `requires_human: true`, stop
   calling tools and relay the action to the human verbatim: one sign-in, one
   cookie import, one scan, one verification. Ask the `question`, offer the

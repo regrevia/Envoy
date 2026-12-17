@@ -58,6 +58,7 @@ from .tasks import TaskError, handle as handle_task
 from .collections import (
     CollectionBudget,
     CollectionError,
+    DiscoveryFailure,
     create_collection,
     discover_profile,
     get_collection,
@@ -267,7 +268,8 @@ def _parser() -> argparse.ArgumentParser:
     discover.add_argument("--url", required=True)
     discover.add_argument("--limit", type=int, default=20)
     discover.add_argument("--cursor")
-    discover.add_argument("--max-work-seconds", type=int, default=60)
+    discover.add_argument("--max-work-seconds", type=int, default=60,
+                          help="Total seconds for discovery including extraction, retries and browser rendering")
     checkpoint = subparsers.add_parser(
         "collection-checkpoint",
         help="create, read, or advance a bounded collection run",
@@ -1177,6 +1179,9 @@ def main(argv: Optional[list[str]] = None, stdin: Optional[str] = None) -> int:
                 max_work_seconds=args.max_work_seconds,
             ), ensure_ascii=False))
             return 0
+        except DiscoveryFailure as exc:
+            print(json.dumps(exc.payload(), ensure_ascii=False))
+            return 2
         except CollectionError as exc:
             print(json.dumps({
                 "result": "blocked",

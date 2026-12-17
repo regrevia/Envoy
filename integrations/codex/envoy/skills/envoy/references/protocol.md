@@ -130,13 +130,14 @@ techniques.
 ## Sign-in handoff
 
 When a read returns `blocked` with `details.needs_user_action.kind:
-"login_or_verification"`, pass the associated `action_id` or blocked URL to
+"login_or_verification"`, pause. Preserve partial results. Do not switch to
+desktop control or navigate the user's tabs. Checking status must not open a foreground window. If the user chooses sign-in, pass the associated `action_id` or blocked URL to
 `envoy_auth` with `action: "open"`. The local browser window lets the user
 enter credentials directly on the site. Passwords and SMS codes stay out
 of tool requests.
 
 With `visible: false`, Envoy can return `screen_path` and `picture_markdown`
-for the site's recognized QR element. If the user cannot see the QR, reopen
+for the site's recognized QR element. If the user cannot see the QR, ask before reopening
 the same action with `visible: true`. After sign-in, `action: "status"`
 checks the original URL. Continue the read on `verified`. On
 `verification_failed`, report the reason and keep affected items paused.

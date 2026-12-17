@@ -82,3 +82,36 @@ def test_a_thin_generic_page_is_not_retried(monkeypatch):
     reader._read_public_page_once(_request(url))
 
     assert len(calls) == 0
+
+
+def test_detail_excludes_recommendations_from_material_and_search(monkeypatch, tmp_path):
+    import json
+
+    url = "https://www.douyin.com/video/7698386448961683813"
+    rail = '<div data-e2e="recommend-list"><h2>推荐视频</h2><h3>另一作者</h3><img src="/ad.jpg"></div>'
+    body = ('<div data-e2e="video-detail"><h1>目标标题</h1>'
+            '<p>这里讨论推荐视频四个字的含义，引用时请保持原文。</p>'
+            + rail + '<p>本作结尾。</p></div>')
+    for index, fragment in enumerate((rail + body, body + rail)):
+        page = SimpleNamespace(url=url, html="<title>目标标题</title>" + fragment,
+                               page_video_urls=[], media_urls=())
+        _prepare(monkeypatch, [(page, None)] * 2)
+        result = reader.read_public_page(_request(url).model_copy(update={"request_id": str(index)}))
+        stored = json.loads((tmp_path / f"{result.material_id}.json").read_text())
+        assert "另一作者" not in result.model_dump_json() + str(stored)
+        assert "讨论推荐视频" in stored["text"] and "本作结尾" in stored["text"]
+        assert not result.resources and not result.needs
+        assert sum(block.content.text == "目标标题" for block in result.blocks) == 1
+
+
+def test_ambiguous_detail_does_not_advertise_recommendations_or_login(monkeypatch):
+    url = "https://www.douyin.com/video/7698386448961683813"
+    html = ('<title>作品标题</title><h1>作品标题</h1><h2>推荐视频</h2>'
+            '<h3>无关作品</h3><img src="https://example.org/ad.jpg">')
+    page = SimpleNamespace(url=url, html=html, page_video_urls=[], media_urls=())
+    _prepare(monkeypatch, [(page, None)])
+    result = reader.read_public_page(_request(url))
+    assert result.result == reader.ReadResult.PARTIAL
+    assert [block.content.text for block in result.blocks] == ["作品标题"]
+    assert not result.needs and not result.resources
+    assert any("could not be isolated" in item for item in result.coverage.unresolved)

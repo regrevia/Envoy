@@ -109,7 +109,7 @@ def test_discovery_asks_the_browser_to_page_the_feed(monkeypatch, tmp_path):
 
     monkeypatch.setattr(video, "_load_yt_dlp", lambda: (_BrokenYdl, None))
 
-    result = collections.discover_profile(
+    result = collections._discover_profile(
         "https://www.douyin.com/user/self?showTab=favorite_collection", limit=5
     )
     assert captured["wheel"] is True
@@ -151,6 +151,6 @@ def test_a_playlist_never_pays_the_scroll_cost(monkeypatch, tmp_path):
 
     monkeypatch.setattr(video, "_load_yt_dlp", lambda: (_BrokenYdl, None))
 
-    collections.discover_profile("https://space.bilibili.com/1", limit=5)
+    collections._discover_profile("https://space.bilibili.com/1", limit=5)
     assert "wheel" not in captured
     assert "click_labels" not in captured

@@ -116,6 +116,8 @@ def test_skill_bundle_uses_isolated_browser_after_empty_or_challenged_read(tmp_p
     assert "dialogs inside embedded frames" in skill
     assert "repeats after scrolling and lazy" in skill
     assert "waits for the user to complete" in skill
+    assert "Checking progress must never open a page" in skill
+    assert "does not authorize desktop control" in skill
     assert "browser automation tool is" in skill
     assert "required." in skill
     assert "Never automate solving or bypassing a" in skill

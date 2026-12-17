@@ -673,7 +673,7 @@ def test_profile_discovery_normalizes_bounded_flat_metadata_without_media_work(
     monkeypatch.setattr("envoy_cli.media.public_network_guard", contextlib.nullcontext)
     monkeypatch.setattr("envoy_cli.media.guard_yt_dlp_client", lambda _ydl: None)
 
-    result = collections.discover_profile(
+    result = collections._discover_profile(
         "https://www.douyin.com/user/creator?from=share",
         limit=20,
     )
@@ -720,7 +720,7 @@ def test_profile_discovery_cursor_replays_persisted_snapshot(
     monkeypatch.setattr("envoy_cli.media.public_network_guard", contextlib.nullcontext)
     monkeypatch.setattr("envoy_cli.media.guard_yt_dlp_client", lambda _ydl: None)
 
-    first = collections.discover_profile(
+    first = collections._discover_profile(
         "https://www.douyin.com/user/creator",
         limit=10,
     )
@@ -789,7 +789,7 @@ def test_profile_discovery_uses_isolated_browser_when_ytdlp_does_not_support_pro
     monkeypatch.setattr("envoy_cli.browser.read_page", lambda *_args, **_kwargs: page)
     monkeypatch.setattr("envoy_cli.reader._is_public_http_url", lambda *_args, **_kwargs: True)
 
-    result = collections.discover_profile(
+    result = collections._discover_profile(
         "https://www.douyin.com/user/creator",
         limit=10,
     )
@@ -872,7 +872,7 @@ def test_profile_discovery_rejects_stale_links_when_works_list_reports_error(
     monkeypatch.setattr("envoy_cli.reader._is_public_http_url", lambda *_args: True)
 
     with pytest.raises(collections.CollectionError, match="works list reported a service error"):
-        collections.discover_profile(
+        collections._discover_profile(
             "https://www.douyin.com/user/creator",
             limit=5,
         )
@@ -906,7 +906,7 @@ def test_profile_discovery_browser_failure_after_metadata_without_entries_is_bou
     )
 
     with pytest.raises(collections.CollectionError, match="browser discovery failed"):
-        collections.discover_profile("https://www.douyin.com/user/creator")
+        collections._discover_profile("https://www.douyin.com/user/creator")
 
 
 def test_profile_discovery_browser_page_without_candidates_is_bounded(
@@ -939,7 +939,7 @@ def test_profile_discovery_browser_page_without_candidates_is_bounded(
     ))
 
     with pytest.raises(collections.CollectionError, match="No public profile candidates"):
-        collections.discover_profile("https://www.douyin.com/user/creator")
+        collections._discover_profile("https://www.douyin.com/user/creator")
 
 
 def test_profile_discovery_retries_through_the_configured_proxy(tmp_path, monkeypatch):
@@ -984,7 +984,7 @@ def test_profile_discovery_retries_through_the_configured_proxy(tmp_path, monkey
         raising=False,
     )
 
-    result = collections.discover_profile("https://space.bilibili.com/123456/video", limit=5)
+    result = collections._discover_profile("https://space.bilibili.com/123456/video", limit=5)
 
     assert attempts == [None, "http://127.0.0.1:7890"]
     assert result["platform"] == "bilibili"

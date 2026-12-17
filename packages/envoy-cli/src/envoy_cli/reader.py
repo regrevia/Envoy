@@ -614,6 +614,51 @@ class _PageParser(HTMLParser):
             record["truncated_rows"] = True
 
 
+_HTML_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+class _DouyinDetailParser(_PageParser):
+    """Only pass the requested detail subtree to the ordinary material parser."""
+
+    def __init__(self, work_id):
+        super().__init__()
+        self.work_id = work_id
+        self.matches = 0
+        self.stack = []
+        self.active = False
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        marker = fields.get("data-e2e") or ""
+        work = fields.get("data-aweme-id")
+        active = self.active
+        if marker in {"video-detail", "video-desc"} and not self.stack:
+            if work in (None, self.work_id):
+                self.matches += 1
+                active = True
+        identity = " ".join(fields.get(key) or "" for key in ("class", "id", "data-e2e", "data-testid")).lower()
+        if (work and work != self.work_id) or any(
+            token in identity for token in ("recommend", "related-list", "comment-list")
+        ):
+            active = False
+        if self.stack or active:
+            if tag not in _HTML_VOID_TAGS:
+                self.stack.append((tag, self.active))
+                self.active = active
+            if active:
+                super().handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if self.stack and self.stack[-1][0] == tag:
+            if self.active:
+                super().handle_endtag(tag)
+            _, self.active = self.stack.pop()
+
+    def handle_data(self, data):
+        if self.active:
+            super().handle_data(data)
+
+
 def _page_heading_blocks(parser: _PageParser, source_url: str) -> list[MaterialBlock]:
     blocks: list[MaterialBlock] = []
     ancestors: list[tuple[int, str]] = []
@@ -771,7 +816,6 @@ class _DouyinNoteGalleryParser(HTMLParser):
         "avatar", "profile", "comment", "feed",
     )
     _gallery_markers = ("note-image", "image-list", "swiper", "album")
-    _void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
     def __init__(self, source_url: str):
         super().__init__(convert_charrefs=True)
@@ -796,7 +840,7 @@ class _DouyinNoteGalleryParser(HTMLParser):
         gallery = self._note_depth > 0 and any(
             marker in identity for marker in self._gallery_markers
         )
-        if tag.lower() not in self._void_tags:
+        if tag.lower() not in _HTML_VOID_TAGS:
             self._stack.append((note_region, gallery, excluded))
         if note_region:
             self._note_depth += 1
@@ -12470,10 +12514,26 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         }
         image_note_total: int | None = None
         unbound_note_video = False
-        if douyin_player and browser_snapshot_for_video and not image_note_page:
-            # Page thumbnails include recommendations. Reserve the visual
-            # budget for the requested player's frames.
+        detail = re.fullmatch(r"/video/([0-9]+)/?", urlparse(source_url).path)
+        douyin_detail = bool(detail and urlparse(source_url).hostname in _SHORT_VIDEO_RETRY_HOSTS)
+        unbound_detail = False
+        if douyin_detail:
+            if (urlparse(final_url).hostname not in _SHORT_VIDEO_RETRY_HOSTS
+                    or urlparse(final_url).path.rstrip("/") != urlparse(source_url).path.rstrip("/")):
+                return _unverified_douyin_share(request)
+            scoped = _DouyinDetailParser(detail[1])
+            scoped.feed(html)
+            if scoped.matches == 1 and not scoped.stack:
+                parser = scoped
+            elif (scoped.matches or parser.headings or parser.links or "data-aweme-id" in html
+                  or "推荐视频" in text.splitlines() or "video-detail" in html):
+                # Preserve the page title, never a feed of unrelated works.
+                parser = _PageParser()
+                unbound_detail = True
             parser.images = []
+            parser.headings = [h for h in parser.headings if h["text"].strip() != title]
+            text = _clean_text([part for part in parser.text_parts if part.strip() != title])
+            source_text_truncated = _source_text_was_truncated(parser.text_parts)
         if image_note_page:
             if classify_public_url(final_url) in {
                 "xiaohongshu_note", "xiaohongshu_share",
@@ -12671,6 +12731,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             if inlined_dir:
                 image_coverage_note += f"; the inlined files are under {inlined_dir}"
         source_coverage_unresolved = [
+            *(["Douyin detail could not be isolated; page body and recommendations omitted"]
+              if unbound_detail else []),
+            *(["No transcript or video-frame evidence was extracted from this video page"]
+              if douyin_detail and not browser_snapshot_for_video else []),
             *(
                 ["Page video detected but not attributed to this note; video-level evidence was not extracted"]
                 if unbound_note_video else []
@@ -12948,6 +13012,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         image_note_unknown_total = image_note_page and image_note_total is None
         thin_platform_page = (
             len(text.strip()) < _THIN_PLATFORM_PAGE_CHARS
+            and not douyin_detail
             and is_platform_page(str(request.source.url or ""))
         )
         thin_platform_action = (
@@ -12966,7 +13031,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         )
         screenshot_resource, screenshot_unresolved = (
             _screenshot_resource(browser_snapshot, request)
-            if browser_snapshot is not None and _wants_page_screenshot(request)
+            if browser_snapshot is not None and not douyin_detail and _wants_page_screenshot(request)
             else (None, "")
         )
         image_partial = (
@@ -12980,7 +13045,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             material_id=material_id,
             source_revision=source_revision,
             execution_state=ExecutionState.COMPLETED,
-            result=ReadResult.PARTIAL if text_is_partial or source_text_truncated or image_partial or image_only or video_urls or browser_snapshot_for_video or unbound_note_video or ocr_unresolved or thin_platform_page else ReadResult.READY,
+            result=ReadResult.PARTIAL if text_is_partial or source_text_truncated or image_partial or image_only or video_urls or browser_snapshot_for_video or douyin_detail or unbound_note_video or ocr_unresolved or thin_platform_page else ReadResult.READY,
             blocks=blocks,
             resources=(
                 [*resources, screenshot_resource]
@@ -13363,7 +13428,8 @@ def _login_user_action(
                 "action": "in_chat_sign_in",
                 "requires_human": True,
                 "instruction": (
-                    "Call envoy_auth with action open and the pending action_id. "
+                    "Pause and offer sign-in. Only if the user chooses a window, "
+                    "call envoy_auth with action open and the pending action_id. "
                     "The user signs in directly in the site's browser window. "
                     "Continue the read once envoy_auth status reports verified."
                 ),

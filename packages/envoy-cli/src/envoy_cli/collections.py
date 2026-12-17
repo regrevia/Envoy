@@ -373,8 +373,8 @@ def _session_required_hint(platform: str, extractor_error: object, html: str) ->
         target = "space"
     if features.sign_in_enabled():
         return (
-            f". This {target} only answers a signed-in session: open its sign-in page with "
-            "envoy_auth, then retry after the user finishes it."
+            f". This {target} needs a signed-in session. Offer envoy_auth and wait "
+            "for the user to choose sign-in before opening a window."
         )
     if features.credential_handoff_enabled():
         return (
@@ -753,6 +753,16 @@ def _candidate_records(entries: list[dict], *, offset: int = 0, limit: int = 100
     return candidates
 
 
+class DiscoveryFailure(CollectionError):
+    def __init__(self, stage, message, code="source_unavailable"):
+        super().__init__(message)
+        self.stage = stage
+        self.code = code
+
+    def payload(self):
+        return {"result": "blocked", "error": {"code": self.code, "stage": self.stage, "message": str(self)}}
+
+
 def discover_profile(
     profile_url: str,
     *,
@@ -760,11 +770,40 @@ def discover_profile(
     cursor: str | None = None,
     max_work_seconds: int = 60,
 ) -> dict:
+    if max_work_seconds < 1:
+        raise CollectionError("max_work_seconds must be positive")
+    if not 1 <= int(limit) <= 100:
+        raise CollectionError("limit must be between 1 and 100")
+    if cursor:
+        return _discover_profile(profile_url, limit=limit, cursor=cursor, max_work_seconds=max_work_seconds)
+    from .discovery_worker import run
+
+    return run({"profile_url": profile_url, "limit": limit, "max_work_seconds": max_work_seconds})
+
+
+def _discover_profile(
+    profile_url: str,
+    *,
+    limit: int = 20,
+    cursor: str | None = None,
+    max_work_seconds: int = 60,
+    report=None,
+) -> dict:
     from .media import MediaUnsafeAddress, guard_yt_dlp_client, public_network_guard
     from .video import _load_yt_dlp
 
     if not 1 <= int(limit) <= 100:
         raise CollectionError("limit must be between 1 and 100")
+    deadline = time.monotonic() + max_work_seconds
+
+    def remaining(stage):
+        if report:
+            report(stage)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise DiscoveryFailure(stage, "Discovery exhausted max_work_seconds", "budget_exceeded")
+        return max(1, int(left))
+
     canonical_profile, platform = canonical_profile_url(profile_url)
     revision = ""
     offset = 0
@@ -807,15 +846,17 @@ def discover_profile(
         # The isolated browser is the only path here: the cards are rendered from
         # an authenticated XHR, which is also why an empty list is reported as a
         # possible missing session rather than an empty favourites list.
+        browser_seconds = remaining("browser")
         try:
             page = browser.read_page(
                 canonical_profile,
-                max_work_seconds=max(int(max_work_seconds), 1),
+                max_work_seconds=browser_seconds,
+                allow_visible=False,
                 **_feed_scroll_settings(platform),
             )
         except Exception as exc:
             raise CollectionError(
-                f"isolated-browser discovery failed ({type(exc).__name__}): {str(exc)[:240]}"
+                f"isolated-browser discovery failed ({type(exc).__name__})"
             ) from exc
         if not _is_public_http_url(page.url, {}):
             raise CollectionError(
@@ -883,7 +924,6 @@ def discover_profile(
         "extract_flat": "in_playlist",
         "playlistend": 100,
         "noplaylist": False,
-        "socket_timeout": min(max(int(max_work_seconds), 1), 10),
         "retries": 0,
         "extractor_retries": 0,
         "cachedir": False,
@@ -892,6 +932,7 @@ def discover_profile(
     info = None
     for proxy in proxy_plan():
         options["proxy"] = proxy
+        options["socket_timeout"] = min(remaining("extractor"), 10)
         try:
             with public_network_guard():
                 with youtube_dl(options) as ydl:
@@ -915,22 +956,23 @@ def discover_profile(
         from . import browser
         from .reader import _is_public_http_url
 
+        browser_seconds = remaining("browser")
         try:
             page = browser.read_page(
                 canonical_profile,
-                max_work_seconds=max(int(max_work_seconds), 1),
+                max_work_seconds=browser_seconds,
+                allow_visible=False,
                 **_feed_scroll_settings(platform),
             )
         except Exception as exc:
             detail = (
-                f"yt-dlp space enumeration unavailable ({type(extractor_error).__name__}: "
-                f"{str(extractor_error)[:160]})"
+                f"yt-dlp space enumeration unavailable ({type(extractor_error).__name__})"
                 if extractor_error
                 else "yt-dlp did not expose a Bilibili space list"
             )
             raise CollectionError(
                 f"{detail}; isolated-browser discovery failed "
-                f"({type(exc).__name__}): {str(exc)[:240]}"
+                f"({type(exc).__name__})"
             ) from exc
         if not _is_public_http_url(page.url, {}):
             raise CollectionError("The isolated browser resolved the space to a non-public address")
@@ -947,10 +989,12 @@ def discover_profile(
         from . import browser
         from .reader import _is_public_http_url
 
+        browser_seconds = remaining("browser")
         try:
             page = browser.read_page(
                 canonical_profile,
-                max_work_seconds=max(int(max_work_seconds), 1),
+                max_work_seconds=browser_seconds,
+                allow_visible=False,
                 **_feed_scroll_settings(platform),
             )
         except Exception as exc:
@@ -960,7 +1004,7 @@ def discover_profile(
                 else "yt-dlp did not expose a profile candidate list"
             )
             raise CollectionError(
-                f"{detail}; isolated-browser discovery failed ({type(exc).__name__}): {str(exc)[:240]}"
+                f"{detail}; isolated-browser discovery failed ({type(exc).__name__})"
             ) from exc
         if not _is_public_http_url(page.url, {}):
             raise CollectionError("The isolated browser resolved the profile to a non-public address")
