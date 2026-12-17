@@ -16,6 +16,9 @@ def test_deadline_reaps_slow_worker_and_hides_diagnostics(stage, monkeypatch, ca
     workers = []
 
     def slow_worker(cmd, **kwargs):
+        # Windows runs taskkill through Popen to reap the simulated worker.
+        if cmd != [sys.executable, "-m", "envoy_cli.discovery_worker"]:
+            return original(cmd, **kwargs)
         assert PROFILE not in str(cmd)
         script = (
             "import sys,time; print(sys.stdin.read(), file=sys.stderr); "

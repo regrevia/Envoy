@@ -97,7 +97,7 @@ def test_detail_excludes_recommendations_from_material_and_search(monkeypatch, t
                                page_video_urls=[], media_urls=())
         _prepare(monkeypatch, [(page, None)] * 2)
         result = reader.read_public_page(_request(url).model_copy(update={"request_id": str(index)}))
-        stored = json.loads((tmp_path / f"{result.material_id}.json").read_text())
+        stored = json.loads((tmp_path / f"{result.material_id}.json").read_text(encoding="utf-8"))
         assert "另一作者" not in result.model_dump_json() + str(stored)
         assert "讨论推荐视频" in stored["text"] and "本作结尾" in stored["text"]
         assert not result.resources and not result.needs
