@@ -168,6 +168,7 @@ docker compose up -d --build
 - [登录扫码交接](docs/product/qr-signin-handoff.md)
 - [版本记录](CHANGELOG.md)
 - [安全与隐私说明](NOTICE)
+- [社区集成](docs/community-integrations.md)
 
 <a id="english"></a>
 
@@ -336,6 +337,7 @@ The interface is at `http://127.0.0.1:8200`; `http://127.0.0.1:8140/api/v1/healt
 - [Sign-in QR handoff](docs/product/qr-signin-handoff.md)
 - [Changelog](CHANGELOG.md)
 - [Security and privacy](NOTICE)
+- [Community integrations](docs/community-integrations.md)
 
 ## 收录声明
 
