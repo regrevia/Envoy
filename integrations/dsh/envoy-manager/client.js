@@ -90,6 +90,7 @@ window.__ModuleLoader__.load({
       const [autoOpen, setAutoOpen] = useState(true)
       const [autoStart, setAutoStart] = useState(true)
       const [deleteCacheSetting, setDeleteCacheSetting] = useState(true)
+      const [runtimeDirDraft, setRuntimeDirDraft] = useState('')
       const [page, setPage] = useState(0)
       const [douyinLogin, setDouyinLogin] = useState(null)
       const [douyinCookiePath, setDouyinCookiePath] = useState('')
@@ -221,7 +222,7 @@ window.__ModuleLoader__.load({
           const r = await fetch('/envoy-manager/douyin/login', { method: 'POST' })
           const d = await r.json()
           if (!d.ok) throw new Error(d.error || 'HTTP ' + r.status)
-          setDouyinMsg('已打开 Edge 登录窗口：请用抖音 App 扫码登录；登录完成后窗口会自动关闭，状态会自动更新。')
+          setDouyinMsg('已打开浏览器登录窗口：请用抖音 App 扫码登录；登录完成后窗口会自动关闭，状态会自动更新。')
           await loadDouyinStatus()
         } catch (err) {
           setDouyinMsg('打开登录窗口失败：' + ((err && err.message) || err))
@@ -296,6 +297,7 @@ window.__ModuleLoader__.load({
             setAutoOpen(st.autoSyncOnOpen !== false)
             setAutoStart(st.autoSyncOnStart !== false)
             setDeleteCacheSetting(st.deleteEnvoyCache !== false)
+            setRuntimeDirDraft(st.douyinRuntimeDir || '')
           })
           .catch(() => {})
         return () => {
@@ -499,6 +501,7 @@ window.__ModuleLoader__.load({
               autoSyncOnOpen: autoOpen,
               autoSyncOnStart: autoStart,
               deleteEnvoyCache: deleteCacheSetting,
+              douyinRuntimeDir: runtimeDirDraft.trim(),
             }),
           })
           const d = await r.json()
@@ -506,6 +509,7 @@ window.__ModuleLoader__.load({
           setSettings(d.settings)
           setRemoveCache(d.settings.deleteEnvoyCache !== false)
           setNotice('设置已保存')
+          await Promise.all([refreshAll(), loadDouyinStatus()])
         } catch (err) {
           setError(String((err && err.message) || err))
         } finally {
@@ -564,15 +568,21 @@ window.__ModuleLoader__.load({
             { style: { ...MUTED, marginBottom: 8 } },
             douyinLogin
               ? douyinLogin.logging_in
-                ? '登录窗口已打开：请在 Edge 窗口里用抖音 App 扫码登录…'
+                ? '登录窗口已打开：请在浏览器窗口里用抖音 App 扫码登录…'
                 : douyinLogin.ok === false
                   ? (douyinLogin.needs_setup
                     ? '首次使用：正在自动安装抖音运行环境（Python 依赖），装好后这里会显示登录状态…'
                     : '登录态检测失败：' + (douyinLogin.error || '未知错误'))
                   : douyinLogin.logged_in
-                    ? '已登录（专用 Edge profile；cookie 只留在该 profile，不导出明文文件）'
+                    ? '已登录（专用浏览器 profile；cookie 只留在该 profile，不导出明文文件）'
                     : '未登录：公开视频可直接读；需要登录的视频请扫码登录，或导入浏览器扩展导出的 cookies.txt'
               : '正在检测登录态…',
+          ),
+          h(
+            'div',
+            { style: { ...MUTED, marginBottom: 8 } },
+            '当前浏览器：' + ((douyinLogin && douyinLogin.browser_label) || (status && status.douyinBrowserLabel) || '检测中…') +
+            ' · 运行环境：' + ((douyinLogin && douyinLogin.douyin_runtime_dir) || (status && status.douyinRuntimeDir) || '默认位置'),
           ),
           douyinNeedsSetup
             ? h(
@@ -580,6 +590,7 @@ window.__ModuleLoader__.load({
                 { style: { marginBottom: 8, padding: '8px 10px', border: BORDER, borderRadius: 6, fontSize: 12, lineHeight: 1.6 } },
                 h('div', { style: { fontWeight: 600 } }, '首次使用：自动安装抖音运行环境'),
                 h('div', { style: MUTED }, '需要联网下载 Python 依赖（约 2–4 GB，视网络而定）；首次转写还会下载语音模型（约 1.6 GB）。请保持 DSH 开着。'),
+                h('div', { style: MUTED }, '安装位置：' + ((status && status.douyinRuntimeDir) || (douyinLogin && douyinLogin.douyin_runtime_dir) || '默认位置') + '（可在下方「设置」里修改，修改后需重新安装运行环境）'),
                 h('pre', { style: { margin: '6px 0', maxHeight: 160, overflow: 'auto', fontSize: 11, whiteSpace: 'pre-wrap', ...MUTED } }, douyinSetup && douyinSetup.log && douyinSetup.log.length ? douyinSetup.log.slice(-25).join('\n') : (douyinSetup && douyinSetup.done && !douyinSetup.error ? '安装完成，正在刷新状态…' : '等待安装日志…')),
                 douyinSetup && douyinSetup.error ? h('div', { style: { color: 'var(--dsw-alias-danger, #d33)' } }, '安装失败：' + douyinSetup.error) : null,
                 h('button', { type: 'button', style: BTN, disabled: Boolean(douyinSetup && douyinSetup.running) || douyinBusy, onClick: startDouyinSetup }, douyinSetup && douyinSetup.running ? '安装中…' : '重新安装 / 继续安装'),
@@ -591,7 +602,7 @@ window.__ModuleLoader__.load({
             h(
               'button',
               { type: 'button', style: { ...BTN, padding: '6px 14px', fontWeight: 600 }, disabled: douyinBusy || douyinLoggingIn || douyinNeedsSetup, onClick: startDouyinLogin },
-              douyinLoggedIn ? '已登录 · 重新扫码登录' : '打开 Edge 扫码登录',
+              douyinLoggedIn ? '已登录 · 重新扫码登录' : '打开浏览器扫码登录',
             ),
             h('button', { type: 'button', style: BTN, disabled: douyinBusy || douyinLoggingIn || douyinNeedsSetup || !douyinLoggedIn, onClick: logoutDouyin }, '清除登录态'),
           ),
@@ -603,7 +614,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { style: { marginTop: 6, padding: '8px 10px', border: BORDER, borderRadius: 6, lineHeight: 1.6 } },
-              h('div', { style: MUTED }, '一般不需要：先试「打开 Edge 扫码登录」。只有扫码登录用不了，或你想直接用平时浏览器里的登录状态时，才走这条路。'),
+              h('div', { style: MUTED }, '一般不需要：先试「打开浏览器扫码登录」。只有扫码登录用不了，或你想直接用平时浏览器里的登录状态时，才走这条路。'),
               h(
                 'ol',
                 { style: { margin: '4px 0 6px 18px', padding: 0 } },
@@ -642,7 +653,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { style: { marginTop: 8, padding: '8px 10px', border: BORDER, borderRadius: 6, fontSize: 12, lineHeight: 1.65 } },
                 h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '怎么登录抖音'),
-                h('div', null, '直接点上面的「打开 Edge 扫码登录」→ 弹出的 Edge 窗口会打开抖音网页 → 用手机抖音 App 扫网页上的二维码 → 登录成功后窗口自动关闭，上面状态会变成「已登录」。'),
+                h('div', null, '直接点上面的「打开浏览器扫码登录」→ 弹出的浏览器窗口会打开抖音网页 → 用手机抖音 App 扫网页上的二维码 → 登录成功后窗口自动关闭，上面状态会变成「已登录」。'),
                 h('div', { style: { marginTop: 4 } }, '建议登录一个不重要的抖音账号（例如新注册一个专门给 AI 用的小号），降低安全风险。'),
                 h('div', { style: { marginTop: 6, ...MUTED } }, '如果扫码登录失败：展开上面的「高级 / 备用」，按步骤用浏览器扩展导出 cookies.txt 导入（一般用不到）。'),
                 h('div', { style: { marginTop: 4, ...MUTED } }, '公开视频不需要登录也能读；只有受限内容才需要登录。'),
@@ -835,6 +846,24 @@ window.__ModuleLoader__.load({
               '迁移现有数据',
             ),
             h('button', { type: 'button', style: BTN, disabled: busy, onClick: changeRoot }, '更改位置'),
+          ),
+          h(
+            'div',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 } },
+            h('span', { style: { ...MUTED, minWidth: 60 } }, '运行环境位置'),
+            h('input', {
+              type: 'text',
+              value: runtimeDirDraft,
+              placeholder: (status && status.douyinRuntimeDir) || '默认位置',
+              onChange: (ev) => setRuntimeDirDraft(ev.target.value),
+              style: { ...INPUT, flex: '1 1 320px', maxWidth: 520 },
+            }),
+          ),
+          h(
+            'div',
+            { style: { ...MUTED, marginBottom: 6, fontSize: 12 } },
+            '当前生效：' + ((status && status.douyinRuntimeDir) || '默认位置') +
+            '。留空使用默认位置（Windows 上会自动优先选择空间足够的非系统盘）；修改「保存设置」后，新的安装会装到新位置，旧目录不会自动迁移。',
           ),
           h(
             'div',

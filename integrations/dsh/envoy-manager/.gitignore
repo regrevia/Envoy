@@ -12,6 +12,8 @@ envoy-videos/
 videos/
 .staging/
 edge-profile/
+chrome-profile/
+chromium-profile/
 transcripts/
 *.mp4
 *.mp3

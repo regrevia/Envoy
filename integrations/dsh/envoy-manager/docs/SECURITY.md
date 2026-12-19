@@ -13,9 +13,9 @@
 
 ## 我们的做法
 
-- **默认不登录**：公开抖音作品用真实 Edge 页面内 fetch 就能读取（实测 4/4 成功）
+- **默认不登录**：公开抖音作品用真实 Chromium 页面（Edge / Chrome / 自带 Chromium）内 fetch 就能读取（实测 4/4 成功）
 - **建议用不重要的账号**：例如新注册一个专门给 AI 用的小号；避免用主力账号登录，降低风险
-- **扫码登录**：cookie 只留在专用 Edge profile（`<douyinToolsDir>/edge-profile`），由 Chromium 自身加密存储；不导出明文
+- **扫码登录**：cookie 只留在专用浏览器 profile，由 Chromium 自身加密存储；不导出明文。profile 按浏览器分开，默认在运行环境目录下的 `edge-profile`（Edge）、`chrome-profile`（Chrome）、`chromium-profile`（Playwright 自带 Chromium），可用 `DOUYIN_BROWSER_PROFILE` 覆盖
 - **导入 cookies.txt**：
   - 只接受 Netscape 格式（含 `#HttpOnly_` 前缀）
   - 只保留 `douyin.com` / `iesdouyin.com` 域名的 cookie；其他域名跳过
@@ -23,8 +23,8 @@
   - 注入成功后删除源文件；失败则保留原文件，错误信息不含 cookie 值
   - 注入用的临时 JSON 写系统临时目录，用完立即删除
 - **不进入日志 / 模型上下文**：接口返回值只给数量与布尔标记；`~/.envoy-manager/tools-result.log` 只记录工具名、参数键名与 `material_id`
-- **清除登录态**：清空专用 Edge profile 的 cookie
-- **仓库**：`.gitignore` 已屏蔽 `cookies*.txt`、`*.cookies`、`edge-profile/`、`*.log`、`*.mp4` 等
+- **清除登录态**：清空当前专用浏览器 profile 的 cookie
+- **仓库**：`.gitignore` 已屏蔽 `cookies*.txt`、`*.cookies`、`edge-profile/`、`chrome-profile/`、`chromium-profile/`、`*.log`、`*.mp4` 等
 
 ## 浏览器扩展建议（可选 fallback）
 
@@ -35,6 +35,7 @@
 
 ## 未做 / 限制
 
-- 登录态依赖 Edge profile 的自身加密，未另外做一份 DPAPI 加密备份
+- 登录态依赖专用浏览器 profile 的自身加密（Windows DPAPI / macOS Keychain 等），未另外做一份加密备份
 - 受限 / 私密视频的登录流程尚未用真实样本验证
-- 路径解析已按平台区分（Windows 为 `Scripts/*.exe`，macOS/Linux 为 `bin/*`）；macOS/Linux 的完整端到端流程（Edge 登录、转写、OCR）尚未用真实样本验证，需要本机安装 Microsoft Edge 与 Python 3.10–3.13（或 `uv`）
+- 路径解析已按平台区分（Windows 为 `Scripts/*.exe`，macOS/Linux 为 `bin/*`）；浏览器按 Edge → Chrome → Playwright 自带 Chromium 自动选择，没有系统 Edge/Chrome 时自动安装 Chromium。macOS/Linux 的无头详情抓取已验证，但扫码登录、可见窗口、本地转写尚未用真机样本验证，需要本机安装 Python 3.10–3.13（或 `uv`）
+- 抖音风控会拒绝 WebKit 引擎，Safari / Playwright WebKit 不作为可用方案

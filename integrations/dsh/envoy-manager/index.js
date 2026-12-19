@@ -1,10 +1,11 @@
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { readSettings, writeSettings, isValidDataRoot } from './lib/settings.js'
 import { syncFromEnvoy, readIndex, listEntries, dirSize, deleteEntries, isInsideRoot } from './lib/library.js'
 import { envoyHome, resolveEnvoyBin, envoyCacheStatus, envoyCachePrune, removeEnvoyMaterials } from './lib/envoy-cache.js'
-import { runDouyinRead, douyinToolText } from './lib/douyin.js'
+import { runDouyinRead, douyinToolText, douyinRuntimeDir } from './lib/douyin.js'
+import { detectBrowserChannel, normalizeBrowserChannel, browserLabel } from './lib/browser.js'
 import { douyinLoginStatus, startDouyinLogin, importDouyinCookies, clearDouyinLogin } from './lib/douyin-login.js'
 import { injectDouyinRouting } from './lib/routing.js'
 import { runDouyinSetup } from './lib/douyin-setup.js'
@@ -279,11 +280,15 @@ export function apply(ctx) {
         try {
           count = (await readIndex(settings.dataRoot)).entries.length
         } catch {}
+        const browserChannel = normalizeBrowserChannel(settings.douyinBrowser) || detectBrowserChannel({ env: process.env })
         sendJson(response, 200, {
           ok: true,
           name: 'envoy-manager',
           version: VERSION,
           dataRoot: settings.dataRoot,
+          douyinRuntimeDir: douyinRuntimeDir(settings),
+          douyinBrowser: browserChannel,
+          douyinBrowserLabel: browserLabel(browserChannel),
           entries: count,
           lastSync: state.last,
           syncing: Boolean(state.running),
@@ -457,17 +462,23 @@ export function apply(ctx) {
           response.writeHead(405, { allow: 'GET' })
           return response.end()
         }
+        const settings = await readSettings()
+        const browserChannel = normalizeBrowserChannel(settings.douyinBrowser) || detectBrowserChannel({ env: process.env })
+        const browserInfo = {
+          browser_channel: browserChannel,
+          browser_label: browserLabel(browserChannel),
+          douyin_runtime_dir: douyinRuntimeDir(settings),
+        }
         if (state.douyinLogin) {
           return sendJson(response, 200, {
-            ok: true, logging_in: true, started_at: state.douyinLogin.startedAt,
+            ok: true, logging_in: true, started_at: state.douyinLogin.startedAt, ...browserInfo,
           })
         }
         if (state.douyinStatus && Date.now() - state.douyinStatus.at < 3000) {
-          return sendJson(response, 200, state.douyinStatus.data)
+          return sendJson(response, 200, { ...state.douyinStatus.data, ...browserInfo })
         }
-        const settings = await readSettings()
         const data = await douyinLoginStatus(settings)
-        const payload = { logging_in: false, ...data }
+        const payload = { logging_in: false, ...data, ...browserInfo }
         if (payload.needs_setup && !state.douyinSetup) beginDouyinSetup()
         payload.setup_running = Boolean(state.douyinSetup && state.douyinSetup.running)
         state.douyinStatus = { at: Date.now(), data: payload }
@@ -577,6 +588,11 @@ export function apply(ctx) {
           if (typeof body[key] === 'boolean') patch[key] = body[key]
         }
         if (typeof body.envoyBin === 'string') patch.envoyBin = body.envoyBin.trim()
+        if (typeof body.douyinRuntimeDir === 'string') {
+          const v = body.douyinRuntimeDir.trim()
+          if (v && !isAbsolute(v)) throw new Error('运行环境位置必须是绝对路径')
+          patch.douyinRuntimeDir = v
+        }
         if (typeof body.douyinToolsDir === 'string') patch.douyinToolsDir = body.douyinToolsDir.trim()
         if (typeof body.douyinPython === 'string') patch.douyinPython = body.douyinPython.trim()
         const settings = await writeSettings(patch)
@@ -607,7 +623,7 @@ export function apply(ctx) {
   ctx.inject(['tools'], (host) => {
     host.tools.register({
       name: 'douyin_read',
-      description: 'Read a Douyin video link into a transcript and archive it. Uses the real Microsoft Edge browser page to fetch the video detail and runs local speech-to-text plus OCR subtitle correction. Works for public videos without login. Prefer this tool over envoy_read for douyin.com / v.douyin.com links. Returns the transcript (truncated at 20000 chars, full copy in the archive) and the archive folder.',
+      description: 'Read a Douyin video link into a transcript and archive it. Uses a real Chromium-based browser page (Edge, Chrome, or bundled Playwright Chromium) to fetch the video detail and runs local speech-to-text plus OCR subtitle correction. Works for public videos without login. Prefer this tool over envoy_read for douyin.com / v.douyin.com links. Returns the transcript (truncated at 20000 chars, full copy in the archive) and the archive folder.',
       parameters: {
         type: 'object',
         additionalProperties: false,

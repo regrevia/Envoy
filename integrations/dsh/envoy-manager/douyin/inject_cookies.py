@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Inject Playwright-style cookies (JSON list) into the dedicated Edge profile.
+"""Inject Playwright-style cookies (JSON list) into the dedicated browser profile.
 
 Usage: python inject_cookies.py <cookies.json>
 Prints one JSON line with only counts/flags (never cookie values).
@@ -8,13 +8,7 @@ import json
 import os
 import sys
 
-
-def profile_path():
-    env = os.environ.get("DOUYIN_EDGE_PROFILE")
-    if env:
-        return env
-    tools = os.environ.get("DOUYIN_TOOLS_DIR", "")
-    return os.path.join(tools, "edge-profile") if tools else ""
+from browser_ctx import launch_persistent, profile_path
 
 
 def main():
@@ -31,13 +25,7 @@ def main():
             raise ValueError("cookies json must be a list")
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(
-                profile,
-                channel="msedge",
-                headless=True,
-                ignore_default_args=["--enable-automation"],
-                args=["--disable-blink-features=AutomationControlled"],
-            )
+            ctx = launch_persistent(p, profile, headless=True)
             try:
                 ctx.add_cookies(cookies)
                 after = ctx.cookies()

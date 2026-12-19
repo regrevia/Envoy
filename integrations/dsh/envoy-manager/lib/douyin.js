@@ -1,10 +1,11 @@
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs, existsSync, statfsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { readIndex, writeIndex, existingFolderNames, isInsideRoot } from './library.js'
 import { buildFolderName, shortId } from './naming.js'
+import { detectBrowserChannel, normalizeBrowserChannel, profileDirName } from './browser.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DOUYIN_SCRIPTS_DIR = join(HERE, '..', 'douyin')
@@ -22,10 +23,31 @@ export class DouyinConfigError extends Error {
   }
 }
 
+const RUNTIME_MIN_FREE_BYTES = 8 * 1024 * 1024 * 1024
+
+// On Windows prefer a non-system drive with enough free space for the runtime
+// (venv + model + optional Chromium). Fall back to the user profile directory.
+export function defaultDouyinRuntimeDir({ platform = process.platform, env = process.env, statfs = statfsSync } = {}) {
+  if (platform === 'win32') {
+    const sys = String(env.SystemDrive || 'C:').trim().toUpperCase().slice(0, 2)
+    for (let code = 67; code <= 90; code++) {
+      const letter = String.fromCharCode(code)
+      if ((letter + ':') === sys) continue
+      const root = letter + ':\\'
+      try {
+        const st = statfs(root)
+        const free = Number(st.bavail) * Number(st.bsize)
+        if (Number.isFinite(free) && free >= RUNTIME_MIN_FREE_BYTES) return root + 'envoy-manager-runtime'
+      } catch {}
+    }
+  }
+  return join(homedir(), '.envoy-manager', 'douyin-runtime')
+}
+
 export function douyinRuntimeDir(settings = {}) {
   const configured = String(settings.douyinRuntimeDir || process.env.DOUYIN_RUNTIME_DIR || '').trim()
   if (configured) return configured
-  return join(homedir(), '.envoy-manager', 'douyin-runtime')
+  return defaultDouyinRuntimeDir()
 }
 
 export function resolveDouyinConfig(settings = {}) {
@@ -53,7 +75,6 @@ export function resolveDouyinConfig(settings = {}) {
     env.DOUYIN_TOOLS_DIR = toolsDir
     if (!env.DOUYIN_YUEYING_BIN) env.DOUYIN_YUEYING_BIN = join(toolsDir, 'uv', 'bin', YUEYING_EXE)
     if (!env.DOUYIN_WHISPER_MODEL) env.DOUYIN_WHISPER_MODEL = join(toolsDir, 'models', 'faster-whisper-large-v3-turbo')
-    if (!env.DOUYIN_EDGE_PROFILE) env.DOUYIN_EDGE_PROFILE = join(toolsDir, 'edge-profile')
   } else {
     if (!env.DOUYIN_YUEYING_BIN) {
       env.DOUYIN_YUEYING_BIN = join(dirname(python), YUEYING_EXE)
@@ -62,13 +83,21 @@ export function resolveDouyinConfig(settings = {}) {
       const localModel = join(runtimeDir, 'models', 'faster-whisper-large-v3-turbo')
       env.DOUYIN_WHISPER_MODEL = existsSync(join(localModel, 'model.bin')) ? localModel : 'large-v3-turbo'
     }
-    if (!env.DOUYIN_EDGE_PROFILE) env.DOUYIN_EDGE_PROFILE = join(runtimeDir, 'edge-profile')
   }
+  const browserChannel = normalizeBrowserChannel(settings.douyinBrowser) || detectBrowserChannel({ env: process.env })
+  const layoutBase = useToolsLayout ? toolsDir : runtimeDir
+  const explicitProfile = String(env.DOUYIN_BROWSER_PROFILE || env.DOUYIN_EDGE_PROFILE || '').trim()
+  const browserProfile = explicitProfile || join(layoutBase, profileDirName(browserChannel))
+  env.DOUYIN_BROWSER_CHANNEL = browserChannel
+  env.DOUYIN_BROWSER_PROFILE = browserProfile
+  env.DOUYIN_EDGE_PROFILE = browserProfile
+  if (!env.PLAYWRIGHT_BROWSERS_PATH) env.PLAYWRIGHT_BROWSERS_PATH = join(runtimeDir, 'browsers')
+  if (!env.HF_HOME) env.HF_HOME = join(layoutBase, 'hf-cache')
   env.DOUYIN_YUEYING_PYTHON = python
   env.DOUYIN_OCR_PY = join(DOUYIN_SCRIPTS_DIR, 'ocr_subtitle.py')
   env.DOUYIN_FIX_PY = join(DOUYIN_SCRIPTS_DIR, 'correct_transcript.py')
   env.DOUYIN_INDEX_PY = join(DOUYIN_SCRIPTS_DIR, 'index_videos.py')
-  return { python, script, env, toolsDir, runtimeDir }
+  return { python, script, env, toolsDir, runtimeDir, browserChannel, browserProfile }
 }
 
 export function isDouyinUrl(value) {
@@ -226,7 +255,7 @@ export function douyinToolText(value) {
     const lines = [`抖音读取失败：${v.error || '未知错误'}`]
     if (v.needs_login) {
       lines.push('')
-      lines.push('需要登录抖音：打开 Envoy 数据管理页 →「抖音登录」→ 打开 Edge 窗口扫码；或导入浏览器扩展导出的 cookies.txt 后重试。建议使用不重要的账号（如专门注册的小号）。')
+      lines.push('需要登录抖音：打开 Envoy 数据管理页 →「抖音登录」→ 打开浏览器窗口扫码；或导入浏览器扩展导出的 cookies.txt 后重试。建议使用不重要的账号（如专门注册的小号）。')
     }
     return lines.join('\n')
   }

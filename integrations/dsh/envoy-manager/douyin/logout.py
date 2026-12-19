@@ -1,15 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Clear cookies from the dedicated Edge profile (used for Douyin only)."""
+"""Clear cookies from the dedicated browser profile (used for Douyin only)."""
 import json
-import os
 
-
-def profile_path():
-    env = os.environ.get("DOUYIN_EDGE_PROFILE")
-    if env:
-        return env
-    tools = os.environ.get("DOUYIN_TOOLS_DIR", "")
-    return os.path.join(tools, "edge-profile") if tools else ""
+from browser_ctx import launch_persistent, profile_path
 
 
 def main():
@@ -18,13 +11,7 @@ def main():
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(
-                profile,
-                channel="msedge",
-                headless=True,
-                ignore_default_args=["--enable-automation"],
-                args=["--disable-blink-features=AutomationControlled"],
-            )
+            ctx = launch_persistent(p, profile, headless=True)
             try:
                 ctx.clear_cookies()
                 dy = [c for c in ctx.cookies() if "douyin" in (c.get("domain") or "")]

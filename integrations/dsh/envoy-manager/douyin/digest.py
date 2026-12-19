@@ -28,6 +28,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from browser_ctx import launch_persistent, profile_path
+
 HERE = Path(__file__).resolve().parent
 IS_WIN = os.name == "nt"
 VENV_BIN_DIR = "Scripts" if IS_WIN else "bin"
@@ -38,7 +40,7 @@ TOOLS = os.environ.get("DOUYIN_TOOLS_DIR") or str(HERE)
 VENV_PY = os.environ.get("DOUYIN_YUEYING_PYTHON") or os.path.join(TOOLS, "uv", "tools", "yueying", VENV_BIN_DIR, PYTHON_NAME)
 YUEYING = os.environ.get("DOUYIN_YUEYING_BIN") or os.path.join(TOOLS, "uv", "bin", YUEYING_NAME)
 MODEL = os.environ.get("DOUYIN_WHISPER_MODEL") or os.path.join(TOOLS, "models", "faster-whisper-large-v3-turbo")
-PROFILE = os.environ.get("DOUYIN_EDGE_PROFILE") or os.path.join(TOOLS, "edge-profile")
+PROFILE = profile_path() or os.path.join(TOOLS, "edge-profile")
 OCR_PY = os.environ.get("DOUYIN_OCR_PY") or os.path.join(TOOLS, "ocr_subtitle.py")
 FIX_PY = os.environ.get("DOUYIN_FIX_PY") or os.path.join(TOOLS, "correct_transcript.py")
 INDEX_PY = os.environ.get("DOUYIN_INDEX_PY") or os.path.join(TOOLS, "index_videos.py")
@@ -112,13 +114,12 @@ def fetch_detail(url, wait, aweme_id=None):
 
     detail = None
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
+        ctx = launch_persistent(
+            p,
             PROFILE,
-            channel="msedge",
             headless=False,
             viewport={"width": 1366, "height": 900},
-            ignore_default_args=["--enable-automation"],
-            args=["--disable-blink-features=AutomationControlled", "--start-maximized"],
+            maximized=True,
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:

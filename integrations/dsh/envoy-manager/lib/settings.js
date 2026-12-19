@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   autoSyncOnStart: true,
   deleteEnvoyCache: true,
   envoyBin: '',
+  douyinRuntimeDir: '',
   douyinToolsDir: '',
   douyinPython: '',
 }

@@ -1,38 +1,32 @@
 # -*- coding: utf-8 -*-
-"""Open a visible Edge window on the dedicated profile so the user can sign in
-to Douyin (QR / password). The window stays open until a session cookie shows
-up, the user closes it, or the timeout (DOUYIN_LOGIN_TIMEOUT_SECONDS, default
-600) expires. Prints simple status lines the host can read from stdout.
+"""Open a visible browser window on the dedicated profile so the user can sign
+in to Douyin (QR / password). The window stays open until a session cookie
+shows up, the user closes it, or the timeout (DOUYIN_LOGIN_TIMEOUT_SECONDS,
+default 600) expires. Prints simple status lines the host can read from stdout.
 """
 import os
 import sys
 import time
 
-
-def profile_path():
-    env = os.environ.get("DOUYIN_EDGE_PROFILE")
-    if env:
-        return env
-    tools = os.environ.get("DOUYIN_TOOLS_DIR", "")
-    return os.path.join(tools, "edge-profile") if tools else ""
+from browser_ctx import launch_persistent, profile_path
 
 
 def main():
     profile = profile_path()
-    if not profile or not os.path.isdir(profile):
+    if not profile:
         print("NO_PROFILE", flush=True)
         sys.exit(2)
+    os.makedirs(profile, exist_ok=True)
     timeout = float(os.environ.get("DOUYIN_LOGIN_TIMEOUT_SECONDS") or 600)
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
+        ctx = launch_persistent(
+            p,
             profile,
-            channel="msedge",
             headless=False,
             viewport={"width": 1366, "height": 900},
-            ignore_default_args=["--enable-automation"],
-            args=["--disable-blink-features=AutomationControlled", "--start-maximized"],
+            maximized=True,
         )
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()

@@ -2,10 +2,24 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { spawn } from 'node:child_process'
 import { douyinRuntimeDir } from './douyin.js'
+import { detectBrowserChannel, normalizeBrowserChannel, profileDirName, browserLabel } from './browser.js'
 
 const WIN = process.platform === 'win32'
 const VENV_PYTHON = WIN ? ['Scripts', 'python.exe'] : ['bin', 'python']
 const VENV_YUEYING = WIN ? ['Scripts', 'yueying.exe'] : ['bin', 'yueying']
+
+// Keep caches and browser downloads inside the plugin runtime unless the user
+// explicitly points an env var somewhere else.
+export function setupCacheEnv(runtimeDir, baseEnv = process.env) {
+  const pick = (key, fallback) => String(baseEnv?.[key] || '').trim() || fallback
+  return {
+    UV_CACHE_DIR: pick('UV_CACHE_DIR', join(runtimeDir, 'uv-cache')),
+    UV_PYTHON_INSTALL_DIR: pick('UV_PYTHON_INSTALL_DIR', join(runtimeDir, 'python')),
+    PIP_CACHE_DIR: pick('PIP_CACHE_DIR', join(runtimeDir, 'pip-cache')),
+    PLAYWRIGHT_BROWSERS_PATH: pick('PLAYWRIGHT_BROWSERS_PATH', join(runtimeDir, 'browsers')),
+    HF_HOME: pick('HF_HOME', join(runtimeDir, 'hf-cache')),
+  }
+}
 
 function runStream(cmd, args, { env, cwd, onLog, timeoutMs = 45 * 60 * 1000 } = {}) {
   return new Promise((resolve) => {
@@ -264,16 +278,6 @@ async function downloadModel(runtimeDir, log) {
   throw lastError || new Error('模型下载失败')
 }
 
-function findMsEdge() {
-  if (process.platform !== 'win32') return true
-  const candidates = [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-  ]
-  return candidates.some((p) => existsSync(p))
-}
-
 async function hasNvidiaGpu() {
   try {
     const r = await runStream('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader'], { timeoutMs: 15000 })
@@ -292,6 +296,9 @@ export async function runDouyinSetup({ settings = {}, onLog = () => {} } = {}) {
 
   log(`抖音运行环境目录：${runtimeDir}`)
   await fs.mkdir(runtimeDir, { recursive: true })
+  const cacheEnv = setupCacheEnv(runtimeDir)
+  const browserChannel = normalizeBrowserChannel(settings.douyinBrowser) || detectBrowserChannel({ env: process.env })
+  const browserProfile = join(runtimeDir, profileDirName(browserChannel))
 
   let uv = await findUv()
   if (!uv) {
@@ -302,7 +309,7 @@ export async function runDouyinSetup({ settings = {}, onLog = () => {} } = {}) {
     let created = false
     if (uv) {
       log('用 uv 创建虚拟环境（Python 3.12，如本机没有会自动下载）…')
-      const r = await runStream(uv.cmd, ['venv', venvDir, '--python', '3.12'], { onLog: log })
+      const r = await runStream(uv.cmd, ['venv', venvDir, '--python', '3.12'], { env: cacheEnv, onLog: log })
       created = r.code === 0 && existsSync(pyExe)
       if (!created) log('uv 创建虚拟环境失败，尝试用本机 Python…')
     }
@@ -332,7 +339,7 @@ export async function runDouyinSetup({ settings = {}, onLog = () => {} } = {}) {
     'jieba',
     'imageio-ffmpeg',
   ]
-  const env = { PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONUTF8: '1' }
+  const env = { ...cacheEnv, PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONUTF8: '1' }
   let installed = false
   for (const mirror of PIP_MIRRORS) {
     log(`安装依赖（${mirror.label}）…`)
@@ -350,14 +357,21 @@ export async function runDouyinSetup({ settings = {}, onLog = () => {} } = {}) {
     throw new Error('依赖自检失败（导入 yueying/faster_whisper/playwright/rapidocr/jieba/cv2）。详见上方日志。')
   }
   if (!existsSync(yueyingExe)) throw new Error(`找不到 yueying 可执行文件：${yueyingExe}`)
-  if (!findMsEdge()) log('警告：未检测到 Microsoft Edge（Windows 通常自带）。请先安装 Edge，否则抖音扫码登录与读取无法使用。')
+  try { await fs.mkdir(browserProfile, { recursive: true }) } catch {}
+  log(`浏览器：${browserLabel(browserChannel)}（登录态保存在 ${browserProfile}）`)
+  if (browserChannel === 'chromium') {
+    log('未检测到系统 Edge/Chrome，下载 Playwright Chromium 到运行环境目录（约 170 MB）…')
+    const br = await runStream(pyExe, ['-m', 'playwright', 'install', 'chromium'], {
+      env, onLog: log, timeoutMs: 20 * 60 * 1000,
+    })
+    if (br.code !== 0) throw new Error('Playwright Chromium 安装失败，详见上方日志。')
+  }
   try {
     await downloadModel(runtimeDir, log)
     log('语音模型已就绪。')
   } catch (e) {
     log(`模型预下载失败：${(e && e.message) || e}；首次转写时会再由 yueying 尝试下载。`)
   }
-  try { await fs.mkdir(join(runtimeDir, 'edge-profile'), { recursive: true }) } catch {}
   log('安装完成！')
-  return { ok: true, runtimeDir, python: pyExe }
+  return { ok: true, runtimeDir, python: pyExe, browserChannel, browserProfile }
 }
