@@ -175,8 +175,26 @@ async function movePath(src, dst) {
   }
 }
 
-async function pickTranscript(digestDir) {
-  for (const name of ['transcript-subtitle.txt', 'transcript-corrected.txt', 'transcript.txt']) {
+async function ocrGatePassed(digestDir) {
+  try {
+    const raw = await fs.readFile(join(digestDir, 'ocr-gate.json'), 'utf8')
+    const gate = JSON.parse(raw)
+    return !!(gate && gate.ok === true)
+  } catch {
+    return false
+  }
+}
+
+export async function pickTranscript(digestDir) {
+  // Burned-in subtitles are the creator's own wording, but only trust them
+  // when the Python quality gate passed (ocr-gate.json ok=true). A missing
+  // gate record (old archive / --skip-ocr) counts as unverified, so fall back
+  // to the ASR-based corrected transcript.
+  const ocrOk = await ocrGatePassed(digestDir)
+  const order = ocrOk
+    ? ['transcript-subtitle.txt', 'transcript-corrected.txt', 'transcript.txt']
+    : ['transcript-corrected.txt', 'transcript.txt']
+  for (const name of order) {
     try {
       const p = join(digestDir, name)
       const st = await fs.stat(p)
@@ -197,7 +215,10 @@ async function ingestWork({ workDir, detail, dataRoot }) {
   )
   if (existing) {
     let text = ''
-    try { text = await fs.readFile(join(dataRoot, existing.dir, 'transcript.txt'), 'utf8') } catch {}
+    try { text = await pickTranscript(join(dataRoot, existing.dir, 'digest')) } catch {}
+    if (!text) {
+      try { text = await fs.readFile(join(dataRoot, existing.dir, 'transcript.txt'), 'utf8') } catch {}
+    }
     return {
       ok: true, already: true,
       dir: existing.dir, title: existing.title, author: existing.author || '',

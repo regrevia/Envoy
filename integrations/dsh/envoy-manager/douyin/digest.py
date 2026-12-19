@@ -9,7 +9,7 @@ Pipeline:
     5. correct_transcript.py aligns subtitles against ASR and fixes terms
 
 Usage:
-    python digest.py <url> [--out DIR] [--interval 2.0] [--workers 12]
+    python digest.py <url> [--out DIR] [--interval 1.0] [--workers 12]
                             [--skip-ocr] [--wait 20]
 
 Everything lands in <out>/<aweme_id>/:
@@ -189,7 +189,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("url")
     ap.add_argument("--out", default=OUT_ROOT)
-    ap.add_argument("--interval", type=float, default=2.0)
+    ap.add_argument("--interval", type=float, default=1.0)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--wait", type=float, default=20.0)
     ap.add_argument("--skip-ocr", action="store_true")
@@ -251,15 +251,14 @@ def main():
         log("   %.0f 秒" % (time.time() - t0))
 
         sub_txt = os.path.join(digest, "subtitle_ocr.txt")
-        ok = False
         if os.path.exists(sub_txt):
             n = sum(1 for _ in open(sub_txt, encoding="utf-8"))
-            ok = n > 10
-            if not ok:
-                log("   [!] 只读到 %d 行字幕，可能这条视频没有烧录字幕，或字幕不在底部" % n)
-        if ok:
+            if n <= 10:
+                log("   [!] 只读到 %d 行字幕，可能这条视频没有烧录字幕；交给质量闸门判定" % n)
             step(5, 5, "用字幕校正转写")
             run([VENV_PY, FIX_PY, digest], "correct_transcript.py")
+        else:
+            log("   [!] 没生成 subtitle_ocr.txt，跳过校正，直接使用 ASR")
 
     # ---- summary ----
     log("")

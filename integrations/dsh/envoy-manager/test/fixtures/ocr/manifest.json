@@ -1,0 +1,17 @@
+{
+ "description": "Hand-checked OCR fixtures for douyin subtitle OCR. Each item: crop frame (subtitle band) + expected subtitle text read from the frame. 'time' is the frame timestamp (seconds) in the OCR output produced with --interval 1.0; the evaluator matches OCR frame text within +-2s.",
+ "items": [
+  {"id": "yang_15s", "video": "yang", "time": 15.0, "expected": "咱们在哪里入伍呢", "image": "frames/yang_15s.jpg"},
+  {"id": "yang_190s", "video": "yang", "time": 190.0, "expected": "想要突出自己大学生的身份", "image": "frames/yang_190s.jpg"},
+  {"id": "qmz_36s", "video": "qmz", "time": 36.0, "expected": "第二个指令就是说不上来就 The Second command is to say", "image": "frames/qmz_36s.jpg"},
+  {"id": "qmz_72s", "video": "qmz", "time": 72.0, "expected": "动手之前先让他复述一遍 Let him repeat it before you do it", "image": "frames/qmz_72s.jpg"},
+  {"id": "fancy_13s", "video": "fancy", "time": 13.0, "expected": "AI最爱干的事是给你装第三份ffmpeg。", "image": "frames/fancy_13s.jpg"},
+  {"id": "fancy_20s", "video": "fancy", "time": 20.0, "expected": "正在干活的那个永远排第一。", "image": "frames/fancy_20s.jpg"},
+  {"id": "fancy_30s", "video": "fancy", "time": 30.0, "expected": "它每一步把活着的 agent 和后台任务塞回上下文，", "image": "frames/fancy_30s.jpg"},
+  {"id": "yiming_71s", "video": "yiming", "time": 71.0, "expected": "当时主要是想了两个办法", "image": "frames/yiming_71s.jpg"},
+  {"id": "yiming_113s", "video": "yiming", "time": 113.0, "expected": "和地方政府没有关系", "image": "frames/yiming_113s.jpg"},
+  {"id": "ai_11s", "video": "ai", "time": 11.0, "expected": "整11个业务角色加一个兼容角色", "image": "frames/ai_11s.jpg"},
+  {"id": "ai_15s", "video": "ai", "time": 15.0, "expected": "简单说我就是皇上", "image": "frames/ai_15s.jpg"},
+  {"id": "ai_25s", "video": "ai", "time": 25.0, "expected": "所有agent干到哪了", "image": "frames/ai_25s.jpg"}
+ ]
+}

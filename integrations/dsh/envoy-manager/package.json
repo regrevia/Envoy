@@ -1,6 +1,6 @@
 {
   "name": "envoy-manager",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Envoy 数据管理界面（DSH 插件）：归档、浏览、同步 Envoy 蒸馏数据，并提供抖音专用读取器 douyin_read 与登录管理。",
   "license": "Apache-2.0",

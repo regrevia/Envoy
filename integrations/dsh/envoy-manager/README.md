@@ -33,8 +33,8 @@
    | DSH 桌面端 | 已有 | 自带 Node（≥20），无需额外 npm 依赖 |
    | Envoy / envoy-dsh 插件 | 前置生态（用户已有） | 读链接生成材料、缓存统计；没有它时归档浏览 / 抖音读取仍可用 |
    | Envoy CLI | 自动探测 | 仅 `cache status/prune` 用；探测顺序：设置 `envoyBin` → `ENVOY_BIN` → `%LOCALAPPDATA%\envoy-dsh\runtime\Scripts\envoy.exe`（macOS/Linux 为 `~/.local/share/envoy-dsh/runtime/bin/envoy`、`~/.local/bin/envoy`）→ PATH。没装时除缓存统计/清理外功能正常 |
-   | 抖音运行环境（uv/Python + yueying/Playwright/OCR/ffmpeg） | **插件自动安装** | 打开 Envoy 页面即自动准备（默认位置见「安装位置与磁盘占用」，约 2–4 GB）；pip 源依次试 清华 → 华为 → 腾讯 → 官方 → 阿里；没 uv 时从 清华 → 华为 → 腾讯 → 官方 → 阿里 镜像下载 uv（实测约 5 MB/s）；失败时页面显示日志与重试 |
-   | 语音模型 large-v3-turbo | **自动**（安装时预下载） | 优先 ModelScope 镜像（约 1.6 GB），失败回退 HuggingFace；已下载的文件跳过 |
+   | 抖音运行环境（uv/Python + yueying/Playwright/OCR/ffmpeg） | **插件自动安装** | 打开 Envoy 页面即自动准备（默认位置见「安装位置与磁盘占用」，约 2–4 GB）；pip 先并行探测各镜像响应时间，从最快的开始装、失败按序重试；依赖固定 `av<14`（兼容 faster-whisper）；没 uv 时从 清华 → 华为 → 腾讯 → 官方 → 阿里 镜像下载 uv（实测约 5 MB/s）；失败时页面显示日志与重试 |
+   | 语音模型 large-v3-turbo | **自动**（安装时预下载） | 优先 ModelScope 镜像（约 1.6 GB），失败回退 HuggingFace；与依赖安装并行下载；已下载的文件跳过；中断后的 `.part` 文件用 Range 续传 |
    | 浏览器 | 自动选择：本机 Edge → 本机 Chrome → Playwright 自带 Chromium | 不再要求必装 Edge。本机有 Edge/Chrome 就直接用；都没有时自动下载 Playwright Chromium（约 170 MB）到运行环境目录。Safari / WebKit 会被抖音风控拦截，不支持 |
 
 ## 安装位置与磁盘占用
@@ -123,11 +123,16 @@
 - 用户消息里出现 `douyin.com` / `v.douyin.com` 链接时，插件会在 `agent/pre-step` 注入路由提示：**抖音链接用 `douyin_read`，不要用 `mcp__envoy__envoy_read`**
 - 工具 `douyin_read({ url })`：启动浏览器（本机 Edge / 本机 Chrome / Playwright 自带 Chromium）在页面内 fetch detail 接口 → 下载 mp4 → yueying 转写 + 字幕后处理 → 归档并返回转写
 - 运行环境：
-  - **首次使用自动安装**：打开 Envoy 数据管理页时会检测运行环境（默认位置见「安装位置与磁盘占用」），缺少 Python 依赖则自动安装（用 uv 或本机 Python 3.10–3.13 创建 venv，pip 安装 yueying/Playwright/OCR/ffmpeg，约 2–4 GB；pip 源依次试 清华 → 华为 → 腾讯 → 官方 → 阿里；管理页显示进度与日志）
+  - **首次使用自动安装**：打开 Envoy 数据管理页时会检测运行环境（默认位置见「安装位置与磁盘占用」），缺少 Python 依赖则自动安装（用 uv 或本机 Python 3.10–3.13 创建 venv，pip 安装 yueying/Playwright/OCR/ffmpeg（固定 `av<14`），约 2–4 GB；pip 先并行探测各镜像响应时间，从最快的开始装、失败按序重试；管理页显示进度、耗时与日志）
   - **浏览器**：自动按 Edge → Chrome → Playwright Chromium 选择；没有系统 Edge/Chrome 时自动下载 Playwright Chromium（约 170 MB）到运行环境目录。不同浏览器使用不同 profile 目录，切换浏览器后需要重新扫码登录
-  - **语音模型**：安装时从 ModelScope 镜像预下载 `large-v3-turbo`（约 1.6 GB），失败回退 HuggingFace；已下载的文件不会重复下载；也可设 `HF_ENDPOINT` 使用其它 HF 镜像
+  - **语音模型**：安装时从 ModelScope 镜像预下载 `large-v3-turbo`（约 1.6 GB），失败回退 HuggingFace；与依赖安装并行下载；已下载的文件不会重复下载；中断后的 `.part` 文件用 Range 续传；也可设 `HF_ENDPOINT` 使用其它 HF 镜像
   - 也可手动指定已有环境：`douyinToolsDir`（包含 `uv/tools/yueying`、`models/faster-whisper-large-v3-turbo`、profile）或 `douyinPython`；对应环境变量 `DOUYIN_TOOLS_DIR` / `DOUYIN_PYTHON`
 - 归档位置：`<dataRoot>/douyin/【作者的作品】-标题/`（`digest/`、`douyin-detail.json`、`meta.json`、`transcript.txt`、`src.mp4`）
+- 字幕 OCR 管线：
+  - `douyin/ocr_subtitle.py`：默认 1 秒一帧；有 ASR 时先抽约 10 张全帧探针，用句子级时间戳（优先 `transcript.srt`，否则 `transcript.txt` 段落）按"与语音重合的字幕行"自动定位字幕带（0.12 搜索窗，避开字幕上方的图表/标签行；无 ASR 时回退固定 y 71%–90%）；OCR 框按行聚类排序，过滤低分框（<0.7）、重叠框和贴边短水印，超大字形帧检测失败时半尺寸重试
+  - `douyin/correct_transcript.py`：质量闸门（乱码拉丁串占比、与 ASR 同时间字符重合度、数字/长度）结果写入 `digest/ocr-gate.json`；不通过时清理旧的推导文件（corrected / subtitle / term-map / 05-diff / citations），原始 `subtitle_ocr.*` 保留排查
+  - 返回文本优先级：`ocr-gate.json` 通过时 `transcript-subtitle.txt` 优先，否则 `transcript-corrected.txt` → `transcript.txt`；没有闸门记录的旧归档视为未校验，不优先返回字幕原文
+  - 回归测试：`python test/test_ocr_gate.py`（质量闸门+术语映射）；OCR 评测：`python test/ocr_eval.py --runs <含各视频 OCR 输出目录的目录>`，人工校对样本在 `test/fixtures/ocr/`
 - 登录：
   - 公开抖音作品无需登录即可读取（已实测）
   - **建议用不重要的抖音账号登录**（例如新注册一个专门给 AI 用的小号），降低账号风险；不要让 AI 使用你的主力账号
@@ -175,7 +180,7 @@
 
 ## 已知限制
 
-- **抖音读取**依赖自动安装的 Python 运行环境（yueying / Playwright / OCR）和 Chromium 内核浏览器（Edge / Chrome，或自动安装的 Playwright Chromium）；首次安装约 2–4 GB 依赖 + 1.6 GB 模型 + 可选约 170 MB Chromium，耗时视网络而定。公开视频实测无需登录，受限/需要登录的视频尚无专门测试样本
+- **抖音读取**依赖自动安装的 Python 运行环境（yueying / Playwright / OCR）和 Chromium 内核浏览器（Edge / Chrome，或自动安装的 Playwright Chromium）；首次安装约 2–4 GB 依赖 + 1.6 GB 模型 + 可选约 170 MB Chromium，耗时视网络而定（本机内网冷启动实测约 9 分钟，供参考）。公开视频实测无需登录，受限/需要登录的视频尚无专门测试样本
 - **平台支持**：Windows 已验证真实读取与登录；macOS/Linux 已用 GitHub Actions 跑通测试套件，并在无头 Playwright Chromium 下实测能拿到抖音详情，但扫码登录、可见窗口、本地转写尚未用真机样本验证
 - **Safari / WebKit 不支持**：抖音风控（Argus）会拒绝 WebKit 引擎，macOS 用户也不需要装 Safari 插件，直接用 Edge / Chrome / 自动下载的 Chromium
 - **切换浏览器需重新登录**：登录态按浏览器 profile 分开保存（Windows 老用户的 Edge 登录态仍在 `edge-profile`）
@@ -192,7 +197,7 @@ node --check index.js client.js
 node --test test/p2.test.mjs test/p4p5.test.mjs test/acceptance.test.mjs test/douyin.test.mjs
 ```
 
-共 27 个测试：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择。
+共 30 个测试：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择 / PyAV 版本约束 / 断点续传 / OCR 闸门选文本。另含 6 项 Python 测试（`test/test_ocr_gate.py`）。
 
 安全说明见 [docs/SECURITY.md](docs/SECURITY.md)。
 

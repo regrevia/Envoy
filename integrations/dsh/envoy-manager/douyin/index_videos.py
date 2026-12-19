@@ -37,9 +37,18 @@ def size_kb(p):
         return 0
 
 
+def ocr_gate_ok(digest):
+    gate = load_json(digest / "ocr-gate.json")
+    return bool(gate and gate.get("ok") is True)
+
+
 def pick_text(digest):
-    """Prefer the subtitle text, fall back to corrected ASR."""
-    for name in ("transcript-subtitle.txt", "transcript-corrected.txt", "transcript.txt"):
+    """Prefer the subtitle text only when the OCR gate passed; a missing gate
+    record (old archive / --skip-ocr) counts as unverified -> corrected ASR."""
+    names = ("transcript-subtitle.txt", "transcript-corrected.txt", "transcript.txt")
+    if not ocr_gate_ok(digest):
+        names = ("transcript-corrected.txt", "transcript.txt")
+    for name in names:
         p = digest / name
         if p.exists() and p.stat().st_size > 40:
             return p, name
@@ -83,7 +92,7 @@ def text_status(digest):
         n_cues = sum(1 for line in ocr.read_text(encoding="utf-8").splitlines()
                      if line.strip() and not line.startswith("#"))
 
-    if size(sub) > 300:
+    if ocr_gate_ok(digest) and size(sub) > 300:
         return "字幕 %d 条" % n_cues, "subtitle"
     if size(cor) > 300:
         return "仅 ASR（+校正）", "corrected"
@@ -146,8 +155,8 @@ def main():
 
     lines = ["# 视频档案索引", "",
              "> 由 `index_videos.py` 自动生成，共 %d 条。" % len(rows),
-             "> 讨论某条视频前，先读它目录下的 `digest/transcript-subtitle.txt`（字幕原文最准），",
-             "> 需要 ASR 版本再读 `transcript-corrected.txt`。", ""]
+             "> 讨论某条视频前，先看 `digest/ocr-gate.json`：通过闸门时 `transcript-subtitle.txt` 是作者字幕原文；",
+             "> 否则读 `transcript-corrected.txt`（ASR + 字幕校正）。", ""]
 
     if not rows:
         lines.append("（还没有处理过任何视频）")

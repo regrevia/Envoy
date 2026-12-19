@@ -140,11 +140,24 @@ BLOCK = {"他们", "她们", "它们", "我们", "你们", "咱们",
 
 def build_term_map(pairs, min_count=2):
     """Keep pairs that recur; drop ones that conflict with a more frequent pair."""
+    import jieba
+
+    jieba.initialize()
+
+    def dictionary_veto(a, b):
+        # Denser sampling can catch the same OCR misread several times (e.g.
+        # 入伍 -> 人伍). Never replace a real dictionary word with a non-word.
+        fa = jieba.get_FREQ(a) or 0
+        fb = jieba.get_FREQ(b) or 0
+        return fa > 0 and fb == 0
+
     best = {}
     for (a, b), n in pairs.most_common():
         if n < min_count:
             continue
         if a in best:
+            continue
+        if dictionary_veto(a, b):
             continue
         best[a] = (b, n)
     # drop a mapping if its source appears inside a longer, more frequent source
@@ -173,15 +186,68 @@ def fmt(t):
 
 
 JUNK_CHARS = set("/&%:°×·•|*#@~^")
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+LATIN_RUN = re.compile(r"[A-Za-z]{4,}")
 
 
-def looks_like_subtitle(cues, min_cues=5):
+def _latin_noise_cues(texts):
+    """Count cues containing gibberish Latin tokens (OCR misreads of logos /
+    watermarks / scene text). Real English subtitles and model names rarely
+    look like "HHIJEUH" or "XHZIULHHUJE"."""
+    n = 0
+    for t in texts:
+        for m in LATIN_RUN.finditer(t):
+            tok = m.group(0)
+            upper = sum(1 for ch in tok if ch.isupper()) / len(tok)
+            vowel = sum(1 for ch in tok if ch.upper() in "AEIOU") / len(tok)
+            if upper >= 0.8 and vowel < 0.35:
+                n += 1
+                break
+    return n
+
+
+def asr_coverage(cues, asr):
+    """Share of OCR cues whose CJK text is supported by ASR at the same time.
+
+    Returns (mean_char_coverage, support_ratio, n_cues) or None when there is
+    no usable ASR. A subtitle is the spoken line, so its characters should
+    mostly show up in what whisper heard around that timestamp; a watermark
+    or scene label will not.
+    """
+    if not asr:
+        return None
+    total = sum(len(normalise(s["text"])) for s in asr)
+    if total < 40:
+        return None
+    covs = []
+    supported = 0
+    for c in cues:
+        t = normalise(c["text"])
+        cjk = [ch for ch in t if CJK_RE.match(ch)]
+        if not cjk:
+            continue
+        window = "".join(s["text"] for s in asr
+                         if s["start"] <= c["end"] + 2 and s["end"] >= c["start"] - 2)
+        aw = normalise(window)
+        cov = sum(1 for ch in cjk if ch in aw) / len(cjk)
+        covs.append(cov)
+        if cov >= 0.5:
+            supported += 1
+    if len(covs) < 3:
+        return None
+    return sum(covs) / len(covs), supported / len(covs), len(covs)
+
+
+def looks_like_subtitle(cues, asr=None, min_cues=5):
     """Decide whether the OCR output is really burned-in subtitles.
 
     Game footage, screen recordings and slides have plenty of text that is not
     a subtitle: HUD numbers, labels, tables. Using that as "the correct text"
     would silently corrupt the transcript, so gate on simple statistics:
     subtitles are prose - few digits, few symbols, moderate line length.
+    Two more checks catch OCR noise that passes those:
+      * gibberish Latin tokens (all-caps consonant soup from misread logos)
+      * low overlap with ASR at the same timestamp (watermark / scene text)
     """
     texts = [c["text"] for c in cues if c["text"].strip()]
     if len(texts) < min_cues:
@@ -196,7 +262,20 @@ def looks_like_subtitle(cues, min_cues=5):
         return False, "数字/符号占 %.0f%%，更像画面 UI 而不是字幕" % (junk * 100)
     if avg_len > 80:
         return False, "平均长度 %.0f 字，不像字幕" % avg_len
-    return True, "数字占 %.0f%%，平均 %.0f 字" % (junk * 100, avg_len)
+    notes = ["数字占 %.0f%%" % (junk * 100), "平均 %.0f 字" % avg_len]
+
+    noise = _latin_noise_cues(texts)
+    if noise / len(texts) > 0.15:
+        return False, "%.0f%% 的 cue 含疑似乱码拉丁串，更像 OCR 误读" % (noise * 100 / len(texts))
+
+    cov = asr_coverage(cues, asr)
+    if cov is not None:
+        mean_cov, support, _n = cov
+        if mean_cov < 0.25 or support < 0.35:
+            return False, "与 ASR 重合度过低（平均 %.0f%%，只有 %.0f%% 条对上），不像口播字幕" % (
+                mean_cov * 100, support * 100)
+        notes.append("ASR 重合 %.0f%%" % (mean_cov * 100))
+    return True, "，".join(notes)
 
 
 CITE_TITLE = re.compile(r"《([^《》]{2,30})》")
@@ -232,6 +311,40 @@ def extract_citations(cues):
     return hits
 
 
+PY_DERIVED = ("transcript-corrected.txt", "transcript-subtitle.txt",
+              "term-map.json", "05-diff.md", "citations.md")
+
+
+def write_gate(d, ok, reason, cues=None):
+    """Record the verdict for downstream readers (lib/douyin.js pickTranscript,
+    index_videos.py pick_text). Missing gate file == unverified OCR."""
+    data = {"ok": bool(ok), "reason": reason}
+    if cues is not None:
+        data["cues"] = len(cues)
+    try:
+        with open(os.path.join(d, "ocr-gate.json"), "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=1)
+    except Exception as e:
+        print("写 ocr-gate.json 失败：%s" % e)
+
+
+def remove_stale(d):
+    """When OCR is rejected, derived files from an earlier good run are stale.
+    Raw OCR files (subtitle_ocr.* / subs_frames) stay for debugging."""
+    removed = []
+    for name in PY_DERIVED:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+                removed.append(name)
+            except Exception:
+                pass
+    if removed:
+        print("已清理上一次残留：%s" % ", ".join(removed))
+    return removed
+
+
 def main():
     d = sys.argv[1]
     asr_path = os.path.join(d, "transcript.txt")
@@ -246,23 +359,21 @@ def main():
     print("ASR paragraphs : %d" % len(asr))
     print("subtitle cues  : %d" % len(cues))
 
-    out_corrected = os.path.join(d, "transcript-corrected.txt")
-    ok, why = looks_like_subtitle(cues)
+    ok, why = looks_like_subtitle(cues, asr=asr)
     print("subtitle check : %s — %s" % ("PASS" if ok else "REJECT", why))
     if not ok:
         print("")
         print("跳过校正：OCR 读到的不是字幕。直接使用 ASR 结果。")
-        if os.path.exists(out_corrected):
-            os.remove(out_corrected)
-            print("已删除上一次残留的 transcript-corrected.txt")
+        remove_stale(d)
+        write_gate(d, False, why, cues)
         return
 
     total_chars = sum(len(s["text"]) for s in asr)
     if total_chars < 40:
         print("")
         print("跳过校正：ASR 几乎没有内容（%d 字），这条视频可能没有口播。" % total_chars)
-        if os.path.exists(out_corrected):
-            os.remove(out_corrected)
+        remove_stale(d)
+        write_gate(d, False, "ASR 几乎没有内容（%d 字）" % total_chars, cues)
         return
 
     pairs, samples = collect_pairs(asr, cues)
@@ -341,6 +452,8 @@ def main():
 
     with open(os.path.join(d, "05-diff.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(md))
+
+    write_gate(d, True, why, cues)
 
     print("replacements   : %d" % total_hits)
     print("outputs        : transcript-corrected.txt / term-map.json / 05-diff.md")
