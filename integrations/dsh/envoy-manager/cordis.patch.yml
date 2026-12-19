@@ -1,0 +1,4 @@
+# Envoy 数据管理界面（envoy-manager）bundle patch
+- insert:
+    - id: envoy-manager
+      name: 'envoy-manager'
