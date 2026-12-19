@@ -1,0 +1,26 @@
+# dependencies / builds
+node_modules/
+dist/
+*.tgz
+__pycache__/
+*.pyc
+.venv/
+
+# local runtime / archive data — never commit
+envoy-data/
+envoy-videos/
+videos/
+.staging/
+edge-profile/
+transcripts/
+*.mp4
+*.mp3
+*.wav
+*.log
+cookies*.txt
+*.cookies
+.env
+
+# OS junk
+.DS_Store
+Thumbs.db

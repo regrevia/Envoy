@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Envoy 数据管理",
+    "description": "查看、同步、删除与迁移 Envoy 蒸馏的数据。",
+    "detail": "docs/DETAIL.md"
+  }
+}
