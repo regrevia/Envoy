@@ -2,7 +2,6 @@
 """Clear cookies from the dedicated Edge profile (used for Douyin only)."""
 import json
 import os
-import sys
 
 
 def profile_path():

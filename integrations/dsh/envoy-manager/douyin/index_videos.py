@@ -54,11 +54,11 @@ def summarize(path, n=3, limit=60):
     """First few cues, joined and clipped. Long summaries defeat the purpose of
     an index - one line per video is what makes it scannable."""
     try:
-        lines = [l for l in path.read_text(encoding="utf-8").splitlines()
-                 if l.strip() and not l.startswith("#")]
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines()
+                 if line.strip() and not line.startswith("#")]
     except Exception:
         return ""
-    parts = [clean_cue(l).rstrip("，。、；：,.;:") for l in lines[:n]]
+    parts = [clean_cue(line).rstrip("，。、；：,.;:") for line in lines[:n]]
     parts = [p for p in parts if p]
     text = "，".join(parts)
     return (text[:limit] + "…") if len(text) > limit else text
@@ -80,8 +80,8 @@ def text_status(digest):
 
     n_cues = 0
     if ocr.exists():
-        n_cues = sum(1 for l in ocr.read_text(encoding="utf-8").splitlines()
-                     if l.strip() and not l.startswith("#"))
+        n_cues = sum(1 for line in ocr.read_text(encoding="utf-8").splitlines()
+                     if line.strip() and not line.startswith("#"))
 
     if size(sub) > 300:
         return "字幕 %d 条" % n_cues, "subtitle"
@@ -122,8 +122,8 @@ def main():
         sub_ocr = digest / "subtitle_ocr.txt"
         n_cues = 0
         if sub_ocr.exists():
-            n_cues = sum(1 for l in sub_ocr.read_text(encoding="utf-8").splitlines()
-                         if l.strip() and not l.startswith("#"))
+            n_cues = sum(1 for line in sub_ocr.read_text(encoding="utf-8").splitlines()
+                         if line.strip() and not line.startswith("#"))
         frames = digest / "frames"
         n_frames = len(list(frames.glob("*.jpg"))) if frames.exists() else 0
         rows.append({

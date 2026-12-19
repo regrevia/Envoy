@@ -25,7 +25,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -151,14 +150,12 @@ def fetch_detail(url, wait, aweme_id=None):
 
 def download(detail, dst):
     urls = detail["video"]["play_addr"]["url_list"]
-    last = None
     for u in urls:
-        r = subprocess.run(
+        subprocess.run(
             [CURL, "-s", "-L", "-H", "User-Agent: " + UA,
              "-H", "Referer: https://www.douyin.com/",
              "-o", dst, "--max-time", "900", u],
             capture_output=True)
-        last = r
         if os.path.exists(dst) and os.path.getsize(dst) > 1024 * 100:
             return os.path.getsize(dst)
     raise SystemExit("下载失败：所有直链都没拿到有效文件")

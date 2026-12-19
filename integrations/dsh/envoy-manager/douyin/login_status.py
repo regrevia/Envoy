@@ -6,8 +6,6 @@ Prints one JSON line: {"profile", "exists", "logged_in", "cookie_count",
 """
 import json
 import os
-import sys
-from pathlib import Path
 
 
 def profile_path():

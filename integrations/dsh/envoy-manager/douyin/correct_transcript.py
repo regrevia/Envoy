@@ -23,7 +23,7 @@ import json
 import os
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 
 ASR_RE = re.compile(r"^\[(\d+):(\d+)\]\s*(.+)$")
 SUB_RE = re.compile(r"^\[(\d+):(\d+)(?:\s*-\s*(\d+):(\d+))?\]\s*(.+)$")
