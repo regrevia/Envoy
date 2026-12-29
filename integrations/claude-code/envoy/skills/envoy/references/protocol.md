@@ -130,13 +130,14 @@ techniques.
 ## Sign-in handoff
 
 When a read returns `blocked` with `details.needs_user_action.kind:
-"login_or_verification"`, pass the associated `action_id` or blocked URL to
+"login_or_verification"`, pause. Preserve partial results. Do not switch to
+desktop control or navigate the user's tabs. Checking status must not open a foreground window. If the user chooses sign-in, pass the associated `action_id` or blocked URL to
 `envoy_auth` with `action: "open"`. The local browser window lets the user
 enter credentials directly on the site. Passwords and SMS codes stay out
 of tool requests.
 
 With `visible: false`, Envoy can return `screen_path` and `picture_markdown`
-for the site's recognized QR element. If the user cannot see the QR, reopen
+for the site's recognized QR element. If the user cannot see the QR, ask before reopening
 the same action with `visible: true`. After sign-in, `action: "status"`
 checks the original URL. Continue the read on `verified`. On
 `verification_failed`, report the reason and keep affected items paused.
@@ -242,3 +243,44 @@ Read only the added and modified passages for new claims. Review moved
 citations and affected units. A missing passage can reflect incomplete
 coverage. Verify before discarding any knowledge. Use a JSON output path for
 the full evidence and ID mapping. For an initial import omit `--previous-pack`.
+
+## Tieba and Weibo comments
+
+Use direct detail links. These patterns have browser fixture coverage only.
+
+- Tieba `/p/123?pn=2&pid=456&cid=789` identifies a floor and a nested reply. Preserve numeric anchors such as `/p/123#456`.
+- Weibo `/123/AbC9?comment_id=456&reply_id=789` or mobile `/detail/123?cid=456` identifies a visible target. Keep long IDs as strings.
+- For a sample of the discussion, use `/p/123#comments` or `/123/AbC9#comments`. Report `visible_subset` as up to 50 visible entries from the rendered page. Labels show [ID → parent ID]. Collapsed or unloaded replies may be missing.
+- Only `matched` verifies a specific target. A reply comes first, followed by the parent. On a challenge, follow the user action. For missing or ambiguous targets, ask for the text or a screenshot. Never substitute the post or infer deletion.
+
+## Douyin page coverage
+
+| Page | Handling |
+| --- | --- |
+| Video or photo note | Read a single public work. Stop for login or a challenge. |
+| Comment or reply | Partial, tested on fixtures only. Preserve comment_id and reply_id on detail links. Require a matching work and visible comment IDs, plus parent binding for replies. The target comes first, then the parent. Only quote timestamps present in the source. |
+| Profile or collection | Discover visible works, then read selected items. |
+| Live or replay | No live capture. Read a published replay as a video if available. |
+
+With no locator, a work alone cannot identify a comment. Ask for the text or a screenshot. Never infer deletion from missing content.
+
+For Chinese ASR, the optional subtitle extra and a working OCR backend enable burned-in subtitle checks. Inspect burned_subtitle_crosscheck.diff for original and revised lines. An explicit OCR profile allows a video fetch for an audio-only download within the remaining budget.
+
+## Optional local CLI workflows
+
+`envoy plan --request-json -` takes a JSON object with `path`. Without `scan`
+it only checks local capabilities. With `scan: true`, use `top_k`, `window_seconds`,
+`max_asr_seconds` and ordinary `budget` limits. Pass each selected `scope` and
+allocated `max_visual_inputs` to subsequent reads. Scanning does no ASR.
+For user-authorized aggregate reports, pass `report` with `path`, `scope`,
+`metric` (entries, online, comments or gifters) and ordered `segments` with
+timezone-aware `start`, `end` and `source_seconds`. Counts cover full minutes.
+Never attribute an interaction to an individual or infer causality.
+
+`envoy watch --once --request-json -` takes `path` and optional `cursor`.
+Use complete local JSON exports only. A minimal export is
+`{"schema":"envoy.snapshot/1","scope":"account/session","status":"ok","complete":true,"count":1,"records":[{"id":"m1","fields":{"minute":"2026-12-17T00:00:00Z","comments":3}}]}`.
+Keep scope stable and exclude private identifiers and raw chat content.
+Acknowledge delivery by storing `next_cursor` only after processing the result.
+On a blocked check retain the old cursor. A local export does not establish
+live site status. These commands require CLI access and are optional.
