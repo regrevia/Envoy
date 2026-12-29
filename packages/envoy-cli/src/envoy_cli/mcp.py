@@ -33,6 +33,7 @@ from .capabilities import capability_catalog
 from .collections import (
     CollectionBudget,
     CollectionError,
+    DiscoveryFailure,
     CollectionRevisionConflict,
     create_collection,
     discover_profile,
@@ -747,7 +748,7 @@ TOOLS = [
     {
         "name": "envoy_auth",
         "description": (
-            "Open the site's sign-in page after envoy_read reports a login wall. "
+            "After a login wall, pause until the user chooses to sign in. "
             "Use action 'open' with the blocked action_id or URL. The user enters "
             "credentials directly in the browser window. With visible:false, "
             "show the site's QR code to the user if available. Call 'status' after "
@@ -967,7 +968,7 @@ def _action_text(action: dict) -> str:
     if "in_chat_sign_in" in kinds:
         if action_id:
             parts.append(
-                f"Call envoy_auth {{action:'open', action_id:'{action_id}'}} to open "
+                f"Only after the user chooses a window, call envoy_auth {{action:'open', action_id:'{action_id}'}} to open "
                 "the site's browser window."
             )
             parts.append(
@@ -975,7 +976,7 @@ def _action_text(action: dict) -> str:
                 "Continue reading once the status is verified."
             )
         else:
-            parts.append("Call envoy_auth with action 'open' and the source URL.")
+            parts.append("Only after the user chooses sign-in, call envoy_auth with action 'open' and the source URL.")
     return " ".join(parts)
 
 
@@ -1069,6 +1070,9 @@ def _tool_content_text(payload: dict, modern: bool, request=None) -> str:
     if payload.get("tool") == "envoy":
         return "Envoy doctor ready."
     if payload.get("tool") == "envoy_discover":
+        if payload.get("result") == "blocked":
+            error = payload["error"]
+            return f"Discovery blocked during {error['stage']} ({error['code']}). {error['message']}"
         candidates = payload.get("candidates") if isinstance(payload.get("candidates"), list) else []
         return (
             f"Envoy discovered {len(candidates)} candidate(s); "
@@ -3256,7 +3260,7 @@ def handle_message(
                 str(arguments.get("profile_url") or ""),
                 limit=int(arguments.get("limit") or 20),
                 cursor=arguments.get("cursor"),
-                max_work_seconds=int(arguments.get("max_work_seconds") or 60),
+                max_work_seconds=int(arguments.get("max_work_seconds", 60)),
             )}
             goal = str(arguments.get("goal") or "").strip()
             if goal:
@@ -3460,6 +3464,8 @@ def handle_message(
             payload = _auth_payload(arguments)
         else:
             return _error(request_id, -32602, f"Unknown tool: {name}")
+    except DiscoveryFailure as exc:
+        payload = {"tool": "envoy_discover", **exc.payload()}
     except KnowledgeToolError as exc:
         payload = {
             "tool": "envoy_knowledge",
@@ -3580,8 +3586,7 @@ _REQUEST_FAILURE_MESSAGE = (
 )
 _REQUEST_FAILURE_HINT = (
     ". Send the same id again for one more attempt; if the source is a page that "
-    "renders only for a signed-in session, envoy_auth with action 'open' signs in "
-    "once and the same link then reads normally"
+    "requires login, pause and offer envoy_auth. Open a window only when the user chooses it"
 )
 
 REQUEST_FAILURE_DATA = {

@@ -455,6 +455,7 @@ class BrowserPage:
     media_urls: tuple[str, ...] = ()
     page_video_urls: tuple[str, ...] = ()
     screenshot_path: str = ""
+    comments: tuple[dict, ...] = ()
 
 
 def browser_profile_dir(*, create: bool = True) -> Path:
@@ -933,6 +934,8 @@ def _page_state(page) -> tuple[str, str, bool]:
     except Exception:
         text = ""
     haystack = f"{title}\n{text[:5000]}".lower()
+    if title.lower() == "sina visitor system":
+        return title, text, True
     challenge = any(marker in haystack for marker in _CHALLENGE_MARKERS)
     if challenge:
         # A dismissible prompt left in the DOM puts "登录" into the body text.
@@ -1372,7 +1375,10 @@ def _capture(
         current = _douyin_detail_source(page, source_url)
         if current in page_video_urls:
             page_video_urls = (current,)
+    from .comments import visible_comments
+
     return BrowserPage(
+        comments=visible_comments(page, source_url),
         url=str(page.url or source_url),
         title=title,
         text=text,
