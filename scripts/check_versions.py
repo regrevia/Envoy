@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # packages/envoy-cli is the source of truth: both release workflows read it.
 CLI_PYPROJECT = "packages/envoy-cli/pyproject.toml"
 
+_LAUNCH_VERSION = re.compile(r"process\.env\.ENVOY_DSH_VERSION \|\| '([^']+)'")
+_CORDIS_VERSION = re.compile(r"ENVOY_DSH_VERSION: '([^']+)'")
 _TOML_VERSION = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
 _PY_VERSION = re.compile(r'^(?:PACKAGE_VERSION|SKILL_VERSION)\s*=\s*"([^"]+)"', re.MULTILINE)
 _CORE_VERSION = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
@@ -78,6 +81,10 @@ DECLARATIONS: tuple[tuple[str, callable], ...] = (
         ".claude-plugin/marketplace.json",
         lambda p: _json(p, "plugins", 0, "version"),
     ),
+    ("package.json", lambda p: _json(p, "version")),
+    ("integrations/release-manifest.json", lambda p: _json(p, "version")),
+    ("integrations/dsh/envoy-dsh/launch.cjs", lambda p: _regex(p, _LAUNCH_VERSION)),
+    ("integrations/dsh/envoy-dsh/cordis.patch.yml", lambda p: _regex(p, _CORDIS_VERSION)),
     ("integrations/dsh/envoy-dsh/package.json", lambda p: _json(p, "version")),
     ("integrations/dsh/envoy-dsh/skill/manifest.json", lambda p: _json(p, "version")),
     ("scripts/package_envoy_skill.py", lambda p: _regex(p, _PY_VERSION)),
@@ -126,6 +133,15 @@ _PATCHES: dict[str, tuple[re.Pattern[str], str]] = {
         re.compile(r'"version"(\s*:\s*)"[^"]+"'),
         '"version"\\1"{v}"',
     ),
+    "package.json": (re.compile(r'"version": "[^"]+"'), '"version": "{v}"'),
+    "integrations/release-manifest.json": (
+        re.compile(r'"version": "[^"]+",\s*"min_runtime": "[^"]+"'),
+        '"version": "{v}",\n  "min_runtime": "{v}"',
+    ),
+    "integrations/dsh/envoy-dsh/launch.cjs": (
+        _LAUNCH_VERSION, "process.env.ENVOY_DSH_VERSION || '{v}'",
+    ),
+    "integrations/dsh/envoy-dsh/cordis.patch.yml": (_CORDIS_VERSION, "ENVOY_DSH_VERSION: '{v}'"),
     "integrations/dsh/envoy-dsh/package.json": (
         re.compile(r'"version"(\s*:\s*)"[^"]+"'),
         '"version"\\1"{v}"',
@@ -201,6 +217,9 @@ def write_declarations(expected: str) -> list[str]:
         if replacements and patched != text:
             path.write_text(patched, encoding="utf-8")
             changed.append(relative)
+    if "integrations/dsh/envoy-dsh/launch.cjs" in changed:
+        subprocess.run([sys.executable, str(ROOT / "scripts/embed_dsh_launcher.py"), "--write"],
+                       check=True, stdout=sys.stderr)
     return changed
 
 
