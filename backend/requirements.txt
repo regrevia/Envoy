@@ -7,7 +7,7 @@ cryptography==50.0.2
 pydantic==2.14.4
 python-multipart==0.0.34
 redis==8.2.0
-celery==5.4.0
+celery==5.7.0
 httpx==0.28.1
 minio==7.2.20
 reportlab==5.1.0
