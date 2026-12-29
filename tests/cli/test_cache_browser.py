@@ -90,7 +90,10 @@ def test_a_dry_run_counts_the_same_bytes_and_deletes_nothing(tmp_path, monkeypat
     profile = _profile(tmp_path)
     monkeypatch.setenv("ENVOY_BROWSER_PROFILE_DIR", str(profile))
 
+    status = cache.cache_status(tmp_path / "materials", home=tmp_path)
     report = cache.prune_cache(tmp_path / "materials", dry_run=True, home=tmp_path)
+    assert status["reclaimable_files"] == len(report["removed"])
+    assert status["reclaimable_bytes"] == report["freed_bytes"]
 
     assert report["freed_bytes"] == 4096 + 2048 + 1024
     assert (profile / "Default" / "Cache" / "data_0").exists()

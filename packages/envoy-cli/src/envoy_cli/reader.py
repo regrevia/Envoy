@@ -34,6 +34,9 @@ from urllib.parse import (
 from ._lazy_module import lazy_attr, lazy_module
 
 from .video import extract_public_subtitles, has_specialized_extractor
+from . import comments
+from .burned_subtitles import extract_burned_subtitles
+from .subtitle_crosscheck import CrosscheckUnavailable, crosscheck_cues
 from .netpolicy import (
     DEFAULT_FAKE_IP_RANGES,
     FAKE_IP_ENV_VAR,
@@ -611,6 +614,51 @@ class _PageParser(HTMLParser):
             record["truncated_rows"] = True
 
 
+_HTML_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+class _DouyinDetailParser(_PageParser):
+    """Only pass the requested detail subtree to the ordinary material parser."""
+
+    def __init__(self, work_id):
+        super().__init__()
+        self.work_id = work_id
+        self.matches = 0
+        self.stack = []
+        self.active = False
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        marker = fields.get("data-e2e") or ""
+        work = fields.get("data-aweme-id")
+        active = self.active
+        if marker in {"video-detail", "video-desc"} and not self.stack:
+            if work in (None, self.work_id):
+                self.matches += 1
+                active = True
+        identity = " ".join(fields.get(key) or "" for key in ("class", "id", "data-e2e", "data-testid")).lower()
+        if (work and work != self.work_id) or any(
+            token in identity for token in ("recommend", "related-list", "comment-list")
+        ):
+            active = False
+        if self.stack or active:
+            if tag not in _HTML_VOID_TAGS:
+                self.stack.append((tag, self.active))
+                self.active = active
+            if active:
+                super().handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if self.stack and self.stack[-1][0] == tag:
+            if self.active:
+                super().handle_endtag(tag)
+            _, self.active = self.stack.pop()
+
+    def handle_data(self, data):
+        if self.active:
+            super().handle_data(data)
+
+
 def _page_heading_blocks(parser: _PageParser, source_url: str) -> list[MaterialBlock]:
     blocks: list[MaterialBlock] = []
     ancestors: list[tuple[int, str]] = []
@@ -768,7 +816,6 @@ class _DouyinNoteGalleryParser(HTMLParser):
         "avatar", "profile", "comment", "feed",
     )
     _gallery_markers = ("note-image", "image-list", "swiper", "album")
-    _void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
     def __init__(self, source_url: str):
         super().__init__(convert_charrefs=True)
@@ -793,7 +840,7 @@ class _DouyinNoteGalleryParser(HTMLParser):
         gallery = self._note_depth > 0 and any(
             marker in identity for marker in self._gallery_markers
         )
-        if tag.lower() not in self._void_tags:
+        if tag.lower() not in _HTML_VOID_TAGS:
             self._stack.append((note_region, gallery, excluded))
         if note_region:
             self._note_depth += 1
@@ -1578,7 +1625,7 @@ CHALLENGE_MARKER_MAX_CHARS = 400
 
 def _looks_like_access_challenge(title: str, text: str) -> bool:
     title_haystack = title.lower()
-    if any(marker in title_haystack for marker in CHALLENGE_MARKERS):
+    if title_haystack.strip() == "sina visitor system" or any(marker in title_haystack for marker in CHALLENGE_MARKERS):
         return True
     if len(text.strip()) > CHALLENGE_MARKER_MAX_CHARS:
         return False
@@ -2032,6 +2079,14 @@ def _resolve_short_video_url(
                         *_SHORT_TIKTOK_VIDEO_HOSTS,
                     }:
                         return source_url
+                if not tiktok:
+                    target = urlparse(current)
+                    if target.hostname not in _SHORT_VIDEO_RETRY_HOSTS:
+                        return source_url
+                    if comments.target(current) is not None:
+                        return current
+                    if re.fullmatch(r"/note/[0-9]+/?", target.path):
+                        return current.split("?")[0].split("#")[0]
                 is_video = (
                     classify_public_url(current) == "video_page"
                     if tiktok else _url_is_video_page(current)
@@ -9984,6 +10039,12 @@ def _video_subtitle_response(
                         "speech_seconds": round(speech_seconds, 3),
                         "speech_coverage": round(speech_ratio, 4),
                         "transcript_confidence": speech_confidence,
+                        **(
+                            {"burned_subtitle_crosscheck": extracted["burned_subtitle_crosscheck"]}
+                            if (extracted.get("burned_subtitle_crosscheck") or {}).get("status")
+                            in {"ready", "no_change", "rejected"}
+                            else {}
+                        ),
                     },
                 ),
             },
@@ -10010,6 +10071,107 @@ def _video_subtitle_response(
             if value is not None
         }),
     )
+
+
+_BURNED_SUBTITLE_SECONDS = 240
+
+
+def _crosscheck_burned_subtitles(request, downloaded, source_url, temporary_dir, asr_cues, **kwargs):
+    # Optional OCR must never invalidate a usable transcript.
+    try:
+        return _try_burned_subtitles(request, downloaded, source_url, temporary_dir, asr_cues, **kwargs)
+    except Exception:
+        return asr_cues, {"status": "unavailable", "reason": "subtitle check failed"}
+
+
+def _try_burned_subtitles(
+    request: ReadRequest,
+    downloaded: dict,
+    source_url: str,
+    temporary_dir: str,
+    asr_cues: list[dict],
+    *,
+    allow_download: bool = True,
+) -> tuple[list[dict], dict]:
+    """Cross-check ASR cues against burned-in subtitles when the media has frames.
+
+    ASR stays the usable fallback: every failure here returns the original cues
+    plus a short status note instead of raising. Think of it as an extra witness
+    that shows up with a report, not a step that can sink the read.
+    """
+    try:
+        remaining = _remaining_work_seconds(request)
+    except MediaBudgetExceeded:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    budget = min(int(remaining), _BURNED_SUBTITLE_SECONDS)
+    if budget < 5:
+        return asr_cues, {"status": "skipped", "reason": "work budget exhausted"}
+    from importlib.util import find_spec
+
+    if find_spec("jieba") is None:
+        return asr_cues, {"status": "unavailable", "reason": "install the subtitle extra"}
+    try:
+        select_ocr_backend(request.ocr_backend or DEFAULT_OCR_BACKEND)
+    except RuntimeError as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+
+    media_path = str(downloaded.get("path") or "")
+    try:
+        streams = set(probe_media_streams(media_path, max_work_seconds=min(budget, 15)))
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if "video" not in streams:
+        if not allow_download or not request.ocr_profile:
+            return asr_cues, {"status": "skipped", "reason": "no frames available"}
+        spent = int(downloaded.get("downloaded_bytes") or Path(media_path).stat().st_size)
+        left = request.budget.max_download_bytes - spent
+        if left <= 0:
+            return asr_cues, {"status": "skipped", "reason": "download budget exhausted"}
+        video_download = _download_media(
+            request, "video", source_url, temporary_dir,
+            max_download_bytes=left, max_work_seconds=_remaining_work_seconds(request),
+        )
+        media_path = str(video_download.get("path") or "")
+
+    burned_start = max(request.scope.start_seconds or 0.0, float(asr_cues[0]["start"]))
+    burned_end = max(float(cue["end"]) for cue in asr_cues)
+    if request.scope.end_seconds is not None:
+        burned_end = min(burned_end, request.scope.end_seconds)
+    budget = min(budget, int(_remaining_work_seconds(request)))
+    if budget < 5 or burned_end <= burned_start:
+        return asr_cues, {"status": "skipped", "reason": "no remaining range or budget"}
+    try:
+        burned = extract_burned_subtitles(
+            media_path,
+            ocr_profile=request.ocr_profile or "balanced",
+            ocr_language=request.ocr_language or "auto",
+            ocr_backend=request.ocr_backend or "auto",
+            max_work_seconds=budget,
+            start_seconds=burned_start,
+            end_seconds=burned_end,
+            workers=4,
+        )
+    except (MediaCapabilityMissing, MediaProcessingError) as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    if burned.get("status") != "ready":
+        return asr_cues, {
+            "status": str(burned.get("status") or "unavailable"),
+            "reason": str(burned.get("reason") or ""),
+        }
+    try:
+        checked = crosscheck_cues(asr_cues, burned["cues"])
+    except CrosscheckUnavailable as exc:
+        return asr_cues, {"status": "unavailable", "reason": str(exc)}
+    return checked["cues"], {
+        "status": checked["status"],
+        "term_map": checked["term_map"],
+        "replacements": checked["replacements"],
+        "diff_count": len(checked["diff"]),
+        "diff": checked["diff"][:20],
+        "diff_truncated": len(checked["diff"]) > 20,
+        "burned_cues": len(burned["cues"]),
+        "ocr_backend": burned.get("backend") or "",
+    }
 
 
 def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
@@ -10073,7 +10235,13 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             end_seconds=request.scope.end_seconds or downloaded.get("duration"),
             source_revision=asr_source_revision,
         )
-    cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        asr_cues = asr_result.get("segments") if isinstance(asr_result.get("segments"), list) else []
+        burned_check: dict = {}
+        if asr_cues:
+            asr_cues, burned_check = _crosscheck_burned_subtitles(
+                request, downloaded, source_url, temporary_dir, asr_cues
+            )
+    cues = asr_cues
     if not cues:
         if asr_result.get("status") == "partial":
             raise MediaBudgetExceeded("ASR reached its work budget before finding speech; retry to resume from its checkpoint")
@@ -10100,6 +10268,7 @@ def _read_video_asr(request: ReadRequest, source_url: str) -> ReadResponse:
             "media_download_ms": downloaded.get("elapsed_ms"),
             "automatic": False,
             "available_languages": [],
+            "burned_subtitle_crosscheck": burned_check,
             "cues": cues,
         },
     )
@@ -11354,6 +11523,8 @@ def _read_public_page_dispatch(request: ReadRequest) -> ReadResponse:
 
 def _read_public_page_with_retries(request: ReadRequest) -> ReadResponse:
     response = _read_public_page_once(request)
+    if any((e.details or {}).get("reader") in {"douyin_comment", "douyin_share", "tieba_comment", "weibo_comment"} for e in response.errors):
+        return response
     for attempt in range(1, 2):
         if response.result != ReadResult.BLOCKED:
             break
@@ -11524,6 +11695,14 @@ def _attach_github_material(
     return response.model_copy(update={"material_id": material_id})
 
 
+def _unverified_douyin_share(request):
+    return _blocked(
+        request, ErrorCode.SOURCE_UNAVAILABLE,
+        "Could not identify the shared work. Provide a direct Douyin /video/ or /note/ link.",
+        details={"reader": "douyin_share", "failure_kind": "target_unverified"},
+    )
+
+
 @_serialize_read_request
 def _read_public_page_once(request: ReadRequest) -> ReadResponse:
     dns_cache: dict[str, str] = {}
@@ -11560,6 +11739,29 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             "Only public HTTP(S) URLs are allowed" + note,
             details={"reader": "url_guard"},
         )
+    if urlparse(request.source.url).hostname == "v.douyin.com":
+        target = urlparse(source_url)
+        if target.hostname == "v.douyin.com":
+            page, error = _read_with_isolated_browser(request, source_url, dns_cache)
+            if error:
+                code = _browser_read_failure_code(error)
+                return _blocked(
+                    request, code, "Unable to verify the Douyin share target.",
+                    action_required=code in {ErrorCode.CHALLENGE_REQUIRED, ErrorCode.AUTH_REQUIRED},
+                    details=_browser_failure_details(error, {"reader": "douyin_share"}),
+                )
+            target = urlparse(page.url)
+            source_url = page.url
+        if target.hostname not in _SHORT_VIDEO_RETRY_HOSTS or not re.fullmatch(
+            r"/(?:video|note)/[0-9]+/?", target.path
+        ):
+            return _unverified_douyin_share(request)
+    locator = comments.target(source_url)
+    original = comments.target(request.source.url)
+    if original is not None and original != locator:
+        locator = {}
+    if locator is not None:
+        return comments.read_comment(request, locator, dns_cache)
     source_path = urlparse(source_url).path.lower()
     if is_collection_url(source_url):
         return _blocked(
@@ -12294,6 +12496,11 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 text = _clean_text(parser.text_parts)
             elif retry_error is not None and browser_error is None:
                 browser_error = retry_error
+        if urlparse(request.source.url).hostname == "v.douyin.com" and (
+            urlparse(final_url).hostname not in _SHORT_VIDEO_RETRY_HOSTS
+            or urlparse(final_url).path.rstrip("/") != urlparse(source_url).path.rstrip("/")
+        ):
+            return _unverified_douyin_share(request)
         safe_source_url = _redact_url(final_url)
         image_note_page = (
             urlparse(final_url).hostname in {"douyin.com", "www.douyin.com"}
@@ -12307,10 +12514,26 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         }
         image_note_total: int | None = None
         unbound_note_video = False
-        if douyin_player and browser_snapshot_for_video and not image_note_page:
-            # Page thumbnails include recommendations. Reserve the visual
-            # budget for the requested player's frames.
+        detail = re.fullmatch(r"/video/([0-9]+)/?", urlparse(source_url).path)
+        douyin_detail = bool(detail and urlparse(source_url).hostname in _SHORT_VIDEO_RETRY_HOSTS)
+        unbound_detail = False
+        if douyin_detail:
+            if (urlparse(final_url).hostname not in _SHORT_VIDEO_RETRY_HOSTS
+                    or urlparse(final_url).path.rstrip("/") != urlparse(source_url).path.rstrip("/")):
+                return _unverified_douyin_share(request)
+            scoped = _DouyinDetailParser(detail[1])
+            scoped.feed(html)
+            if scoped.matches == 1 and not scoped.stack:
+                parser = scoped
+            elif (scoped.matches or parser.headings or parser.links or "data-aweme-id" in html
+                  or "推荐视频" in text.splitlines() or "video-detail" in html):
+                # Preserve the page title, never a feed of unrelated works.
+                parser = _PageParser()
+                unbound_detail = True
             parser.images = []
+            parser.headings = [h for h in parser.headings if h["text"].strip() != title]
+            text = _clean_text([part for part in parser.text_parts if part.strip() != title])
+            source_text_truncated = _source_text_was_truncated(parser.text_parts)
         if image_note_page:
             if classify_public_url(final_url) in {
                 "xiaohongshu_note", "xiaohongshu_share",
@@ -12384,8 +12607,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             final_url,
             dns_cache,
         )
-        selected_images = image_candidates[:visual_budget]
         safe_images = safe_image_catalog[:visual_budget]
+        selected_images = [item["image"] for item in safe_images]
+        budget_omissions = len(safe_image_catalog) - len(safe_images)
+        unavailable = len(image_candidates) - skipped_sensitive_images - len(safe_image_catalog)
         image_note_ocr: dict[str, str] = {}
         image_local_files: dict[str, tuple[Path, str]] = {}
         gallery_ocr_active = bool(
@@ -12491,18 +12716,25 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                     inlined_dir = str(next(iter(image_local_files.values()))[0].parent)
                 except (StopIteration, IndexError):
                     inlined_dir = ""
-            image_coverage_note = (
-                f"{len(safe_images)} of {len(parser.images)} source images were inlined"
-                f"; {omitted_images} did not fit budget.max_visual_inputs={visual_budget}"
-            f" (raise it to {len(parser.images)} to inline them)"
-            )
+            image_coverage_note = f"{len(safe_images)} of {len(parser.images)} source images were inlined"
+            if ui_images_excluded:
+                image_coverage_note += f"; {ui_images_excluded} interface decorations excluded"
             if skipped_sensitive_images:
+                image_coverage_note += f"; {skipped_sensitive_images} sensitive URLs omitted"
+            if unavailable:
+                image_coverage_note += f"; {unavailable} duplicate or unavailable"
+            if budget_omissions:
                 image_coverage_note += (
-                    f"; {skipped_sensitive_images} were skipped as non-public addresses"
+                    f"; {budget_omissions} did not fit budget.max_visual_inputs={visual_budget}"
+                    f" (raise it to {len(safe_image_catalog)} to inline them)"
                 )
             if inlined_dir:
                 image_coverage_note += f"; the inlined files are under {inlined_dir}"
         source_coverage_unresolved = [
+            *(["Douyin detail could not be isolated; page body and recommendations omitted"]
+              if unbound_detail else []),
+            *(["No transcript or video-frame evidence was extracted from this video page"]
+              if douyin_detail and not browser_snapshot_for_video else []),
             *(
                 ["Page video detected but not attributed to this note; video-level evidence was not extracted"]
                 if unbound_note_video else []
@@ -12780,6 +13012,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         image_note_unknown_total = image_note_page and image_note_total is None
         thin_platform_page = (
             len(text.strip()) < _THIN_PLATFORM_PAGE_CHARS
+            and not douyin_detail
             and is_platform_page(str(request.source.url or ""))
         )
         thin_platform_action = (
@@ -12798,7 +13031,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         )
         screenshot_resource, screenshot_unresolved = (
             _screenshot_resource(browser_snapshot, request)
-            if browser_snapshot is not None and _wants_page_screenshot(request)
+            if browser_snapshot is not None and not douyin_detail and _wants_page_screenshot(request)
             else (None, "")
         )
         image_partial = (
@@ -12812,7 +13045,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             material_id=material_id,
             source_revision=source_revision,
             execution_state=ExecutionState.COMPLETED,
-            result=ReadResult.PARTIAL if text_is_partial or source_text_truncated or image_partial or image_only or video_urls or browser_snapshot_for_video or unbound_note_video or ocr_unresolved or thin_platform_page else ReadResult.READY,
+            result=ReadResult.PARTIAL if text_is_partial or source_text_truncated or image_partial or image_only or video_urls or browser_snapshot_for_video or douyin_detail or unbound_note_video or ocr_unresolved or thin_platform_page else ReadResult.READY,
             blocks=blocks,
             resources=(
                 [*resources, screenshot_resource]
@@ -12922,7 +13155,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                             ),
                             *(
                                 ["Image input budget limited returned images"]
-                                if len(selected_images) < len(image_candidates)
+                                if budget_omissions
                                 else []
                             ),
                             *(
@@ -12939,9 +13172,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                             ),
                             *(
                                 ["Some image resources could not be safely delivered"]
-                                if len(resources) < len(parser.images)
-                                and not skipped_sensitive_images
-                                and len(selected_images) == len(parser.images)
+                                if unavailable or len(resources) < len(safe_images)
                                 else []
                             ),
                         ],
@@ -13197,7 +13428,8 @@ def _login_user_action(
                 "action": "in_chat_sign_in",
                 "requires_human": True,
                 "instruction": (
-                    "Call envoy_auth with action open and the pending action_id. "
+                    "Pause and offer sign-in. Only if the user chooses a window, "
+                    "call envoy_auth with action open and the pending action_id. "
                     "The user signs in directly in the site's browser window. "
                     "Continue the read once envoy_auth status reports verified."
                 ),
