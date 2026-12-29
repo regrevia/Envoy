@@ -746,6 +746,6 @@ def test_a_signed_out_favourites_tab_is_not_an_empty_list(monkeypatch, tmp_path)
     monkeypatch.setattr(collections, "_collection_root", lambda: tmp_path / "collections")
 
     with pytest.raises(collections.CollectionError) as raised:
-        collections.discover_profile("https://favorites.taobao.com/favorite")
+        collections._discover_profile("https://favorites.taobao.com/favorite")
 
     assert "block page" in str(raised.value)
