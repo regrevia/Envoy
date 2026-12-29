@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Envoy data manager",
+    "description": "Browse, sync, delete and relocate data distilled by Envoy.",
+    "detail": "docs/DETAIL.md"
+  }
+}

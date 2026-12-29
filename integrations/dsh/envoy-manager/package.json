@@ -1,0 +1,54 @@
+{
+  "name": "envoy-manager",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Envoy 数据管理界面（DSH 插件）：归档、浏览、同步 Envoy 蒸馏数据，并提供抖音专用读取器 douyin_read 与登录管理。",
+  "license": "Apache-2.0",
+  "author": "Skarn",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skarn-sec/envoy-manager.git"
+  },
+  "homepage": "https://github.com/skarn-sec/envoy-manager#readme",
+  "bugs": {
+    "url": "https://github.com/skarn-sec/envoy-manager/issues"
+  },
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "envoy", "douyin", "archive", "dashboard"],
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "douyin",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "NOTICE",
+    "icon.svg"
+  ],
+  "icon": "./icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}

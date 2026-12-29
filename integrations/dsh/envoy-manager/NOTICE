@@ -1,0 +1,6 @@
+envoy-manager
+Copyright 2026 Skarn
+
+This product is an independent DeepSeek Harness (DSH) plugin built for use with
+Envoy (https://github.com/regrevia/Envoy, Apache-2.0). No Envoy source code is
+included in this package; Envoy is an optional external runtime dependency.

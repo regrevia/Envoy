@@ -197,6 +197,13 @@ jobs:
       # 必须写成显式文件或带引号的 glob；这里用显式文件，任何 Node 20+ 都成立。
       - name: 运行 DSH 插件 JS 测试 / Run DSH plugin JS tests
         run: node --test integrations/dsh/envoy-dsh/index.test.js
+      - name: 验证 Envoy Manager 归档、缓存与 OCR
+        working-directory: integrations/dsh/envoy-manager
+        run: |
+          node --test test/*.test.mjs
+          python3 -m venv "$RUNNER_TEMP/manager-tests"
+          "$RUNNER_TEMP/manager-tests/bin/python" -m pip install jieba==0.42.1
+          "$RUNNER_TEMP/manager-tests/bin/python" -m unittest discover -s test -p test_ocr_gate.py
       # link-verdicts.json 是 platforms.py 的生成物，漂移即失败。
       - name: 校验链接判定 JSON 未过期 / Check exported link verdicts
         run: python3 scripts/export_link_verdicts.py --check
