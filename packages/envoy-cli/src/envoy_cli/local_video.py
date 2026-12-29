@@ -30,6 +30,10 @@ from .media import (
 from .operations import run_idempotent
 
 
+class _LocalSizeExceeded(ValueError):
+    pass
+
+
 def validate_local_video_path(path: str | Path, *, max_bytes: int) -> Path:
     source = Path(path).expanduser()
     if source.is_symlink():
@@ -37,10 +41,15 @@ def validate_local_video_path(path: str | Path, *, max_bytes: int) -> Path:
     resolved = source.resolve(strict=True)
     if not resolved.is_file():
         raise ValueError("Local video input must be a regular file")
-    if resolved.stat().st_size <= 0:
+    size = resolved.stat().st_size
+    if size <= 0:
         raise ValueError("Local video input is empty")
-    if resolved.stat().st_size > int(max_bytes):
-        raise ValueError("Local video input exceeds the input byte budget")
+    if size > int(max_bytes):
+        raise _LocalSizeExceeded(
+            f"Local video input exceeds the input byte budget ({size} bytes, "
+            f"budget.max_download_bytes={max_bytes}). Time windows limit analysis only. "
+            f"Trim a local clip or set budget.max_download_bytes to at least {size}."
+        )
     return resolved
 
 
@@ -148,6 +157,16 @@ def _process_local_video(
             )
             cues = transcript.get("segments") or []
             cursor = transcript.get("processed_until", transcript.get("next_seconds"))
+            burned_check: dict = {}
+            if cues:
+                cues, burned_check = reader._crosscheck_burned_subtitles(
+                    request,
+                    {"path": str(path)},
+                    source_url,
+                    str(path.parent),
+                    cues,
+                    allow_download=False,
+                )
             if cues:
                 response = reader._video_subtitle_response(
                     request,
@@ -168,6 +187,7 @@ def _process_local_video(
                         "automatic": False,
                         "available_languages": [],
                         "transcript_segment_count": len(cues),
+                        "burned_subtitle_crosscheck": burned_check,
                         "cues": cues,
                     },
                 )
@@ -297,7 +317,7 @@ def read_local_video(request: LocalVideoReadRequest) -> ReadResponse:
             errors=[{
                 "code": (
                     ErrorCode.BUDGET_EXCEEDED
-                    if isinstance(exc, MediaBudgetExceeded)
+                    if isinstance(exc, (MediaBudgetExceeded, _LocalSizeExceeded))
                     else ErrorCode.INVALID_REQUEST
                 ),
                 "message": (

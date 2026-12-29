@@ -493,6 +493,8 @@ def _enumerate_cache(root: Path, current: float, home: Path | None) -> dict:
     # only lifetime question. Their lock files go with the entry they guard.
     shared: dict[str, dict] = {}
     for key, name, max_age in (
+        ("replay_scans", "replay-scans", 86400),
+        ("watch_cursors", "watch-cursors", 30 * 86400),
         ("github_index", GITHUB_INDEX_DIR, GITHUB_INDEX_MAX_AGE_SECONDS),
         ("http_cache", HTTP_CACHE_DIR, HTTP_CACHE_MAX_AGE_SECONDS),
     ):
@@ -581,9 +583,8 @@ def _enumerate_cache(root: Path, current: float, home: Path | None) -> dict:
             unreadable.append(str(home))
 
     # The browser profile already appears whole under ``other``; its cache
-    # category is the reclaimable part of it, so counting both would lie. Its
-    # plan row stays out of the reclaimable totals as well: whether it can be
-    # freed at all depends on a running browser, which ``in_use`` reports.
+    # counts toward reclaimable space only while prune can remove it.
+    browser_idle = not browser["in_use"]
     local = [key for key in plan if key != "browser_cache"]
     total = sum(
         category["bytes"]
@@ -593,10 +594,11 @@ def _enumerate_cache(root: Path, current: float, home: Path | None) -> dict:
     total += sum(entry["bytes"] for entry in others)
     return {
         "total_bytes": total,
-        "reclaimable_files": sum(len(plan[key]["entries"]) for key in local),
+        "reclaimable_files": sum(len(plan[key]["entries"]) for key in local)
+        + (browser["count"] if browser_idle else 0),
         "reclaimable_bytes": sum(
             entry["bytes"] for key in local for entry in plan[key]["entries"]
-        ),
+        ) + (browser["bytes"] if browser_idle else 0),
         "categories": categories,
         "plan": plan,
         "other": others,

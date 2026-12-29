@@ -110,3 +110,38 @@ def test_tiktok_share_does_not_follow_an_off_site_redirect(monkeypatch):
     client = _patch(monkeypatch, [(302, "https://example.org/video/123")])
     assert reader._resolve_short_video_url(share) == share
     assert client.requested == [share]
+
+
+def test_douyin_share_cannot_turn_recommendations_into_evidence(monkeypatch):
+    from envoy_cli.browser import BrowserPage
+
+    _patch(monkeypatch, [(302, "https://www.douyin.com/")])
+    page = BrowserPage("https://www.douyin.com/", "Douyin", "Recommended",
+                       '<video src="a.mp4"></video><video src="b.mp4"></video>',
+                       page_video_urls=("https://cdn.example/a.mp4", "https://cdn.example/b.mp4"))
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: (page, None))
+    result = reader.read_public_page(reader.ReadRequest(
+        request_id="share", source={"url": "https://v.douyin.com/abc/"}
+    ))
+    assert result.errors[0].details["failure_kind"] == "target_unverified"
+    assert not result.blocks and not result.resources and not result.material_id
+
+
+def test_douyin_share_keeps_detail_and_omits_sidebar(monkeypatch):
+    from envoy_cli.browser import BrowserPage
+
+    landed = "https://www.douyin.com/note/123456789"
+    _patch(monkeypatch, [(302, landed)])
+    html = (
+        "<title>Selected work</title><article>Text from the selected work for verification.</article>"
+        "<aside>Recommended unrelated work<img src='https://other.example/ad.jpg'></aside>"
+    )
+    page = BrowserPage(landed, "Selected work", "Text from the selected work", html)
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: (page, None))
+    monkeypatch.setattr(reader, "_fetch_html", lambda *a, **kw: (landed, html))
+    result = reader.read_public_page(reader.ReadRequest(
+        request_id="verified", source={"url": "https://v.douyin.com/abc/"}
+    ))
+    assert "Text from the selected work" in result.model_dump_json()
+    assert "unrelated work" not in result.model_dump_json()
+    assert "other.example" not in result.model_dump_json()
