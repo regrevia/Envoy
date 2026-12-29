@@ -1,0 +1,49 @@
+import pytest
+
+from envoy_cli import browser, reader
+
+WORK = "https://www.douyin.com/video/123456789"
+ROWS = ({"id": "123", "work": "123456789", "text": "01:20"},
+        {"id": "456", "work": "123456789", "text": "01:20", "parent": "123"})
+
+
+def read(monkeypatch, query, rows=ROWS, landed=WORK, error=None):
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    calls = []
+
+    def open_page(request, url, cache):
+        assert not calls and "tracking" not in url
+        calls.append(url)
+        return (None, error) if error else (browser.BrowserPage(landed, "", "", "", comments=rows), None)
+
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", open_page)
+    return reader.read_public_page(reader.ReadRequest(request_id="test", source={"url": WORK + "?" + query}))
+
+
+@pytest.mark.parametrize("query", ["comment_id=123", "comment_id=456", "comment_id=123&reply_id=456"])
+def test_distinct_targets(monkeypatch, query):
+    result = read(monkeypatch, query + "&tracking=ignore")
+    assert result.result == reader.ReadResult.READY
+    details = result.coverage.modalities["text"].details
+    assert details["url"] == WORK + "?" + query
+    assert details["comment_status"] == "matched"
+    assert "01:20" in result.blocks[-1].content.text
+
+
+@pytest.mark.parametrize("query,rows,status", [
+    ("comment_id=123&comment_id=456", ROWS, "ambiguous"),
+    ("comment_id=123", ROWS * 2, "ambiguous"),
+    ("comment_id=123", (), "not_visible"),
+    ("comment_id=456&reply_id=123", ROWS, "ambiguous"),
+    ("comment_id=123", ({**ROWS[0], "work": "999"},), "not_visible"),
+])
+def test_unverified(monkeypatch, query, rows, status):
+    result = read(monkeypatch, query, rows)
+    assert result.result == reader.ReadResult.BLOCKED
+    assert result.errors[0].details["comment_status"] == status
+
+
+def test_login_stops(monkeypatch):
+    result = read(monkeypatch, "comment_id=123", error=browser.BrowserChallengeRequired(
+        "Login required", failure_kind="login_required"))
+    assert result.errors[0].code in {reader.ErrorCode.CHALLENGE_REQUIRED, reader.ErrorCode.AUTH_REQUIRED}
