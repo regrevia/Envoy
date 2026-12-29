@@ -6,7 +6,6 @@ export const DEFAULT_SETTINGS = {
   dataRoot: join(homedir(), 'envoy-data'),
   autoSyncOnOpen: true,
   autoSyncOnStart: true,
-  deleteEnvoyCache: true,
   envoyBin: '',
   douyinRuntimeDir: '',
   douyinToolsDir: '',

@@ -58,35 +58,24 @@ export async function envoyCachePrune(envoyBin, { dryRun = true } = {}) {
   return runJson(envoyBin, args, 60000)
 }
 
-export async function removeEnvoyMaterials({ envoyHomeDir, keys = [], materialIds = [] }) {
+export async function removeEnvoyMaterials({ envoyHomeDir, candidates }) {
   const dir = join(envoyHomeDir || envoyHome(), 'materials')
-  const keySet = new Set(keys)
-  const idSet = new Set(materialIds)
-  let names = []
-  try {
-    names = await fs.readdir(dir)
-  } catch {
-    return { removed: [] }
-  }
   const removed = []
-  for (const name of names) {
-    if (!name.startsWith('mat-') || !name.endsWith('.json')) continue
+  const errors = []
+  for (const [id, key] of candidates) {
+    if (!/^mat-[A-Za-z0-9_-]+$/.test(id)) continue
+    const name = id + '.json'
     const file = join(dir, name)
-    const id = name.replace(/\.json$/, '')
-    let match = idSet.has(id)
-    if (!match && keySet.size) {
-      try {
-        const j = JSON.parse(await fs.readFile(file, 'utf8'))
-        const key = `${String(j.source_url ?? '')}\u0000${String(j.source_revision ?? '')}`
-        match = keySet.has(key)
-      } catch {}
-    }
-    if (!match) continue
     try {
-      await fs.rm(file, { force: true })
-      await fs.rm(file.replace(/\.json$/, '.expires'), { force: true })
+      if (!(await fs.lstat(dir)).isDirectory() || !(await fs.lstat(file)).isFile()) continue
+      const j = JSON.parse(await fs.readFile(file, 'utf8'))
+      if (!j.source_url || !j.source_revision || `${j.source_url}\u0000${j.source_revision}` !== key) continue
+      await fs.rm(file)
       removed.push(name)
-    } catch {}
+      await fs.rm(join(dir, id + '.expires'), { force: true })
+    } catch (err) {
+      if (err.code !== 'ENOENT') errors.push(name)
+    }
   }
-  return { removed }
+  return { removed, errors }
 }

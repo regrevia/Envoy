@@ -2,8 +2,8 @@ import { promises as fs } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { readSettings, writeSettings, isValidDataRoot } from './lib/settings.js'
-import { syncFromEnvoy, readIndex, listEntries, dirSize, deleteEntries, isInsideRoot } from './lib/library.js'
-import { envoyHome, resolveEnvoyBin, envoyCacheStatus, envoyCachePrune, removeEnvoyMaterials } from './lib/envoy-cache.js'
+import { syncFromEnvoy, readIndex, listEntries, dirSize, checkedArchivePath, deleteEntries, isInsideRoot } from './lib/library.js'
+import { envoyHome, resolveEnvoyBin, envoyCacheStatus, envoyCachePrune } from './lib/envoy-cache.js'
 import { runDouyinRead, douyinToolText, douyinRuntimeDir } from './lib/douyin.js'
 import { detectBrowserChannel, normalizeBrowserChannel, browserLabel } from './lib/browser.js'
 import { douyinLoginStatus, startDouyinLogin, importDouyinCookies, clearDouyinLogin } from './lib/douyin-login.js'
@@ -103,18 +103,6 @@ async function entriesPayload(root) {
   }
 }
 
-async function deleteByDirs(root, dirs, removeCache) {
-  const entries = (await listEntries(root)).filter((e) => dirs.includes(e.dir))
-  const keys = [
-    ...new Set(entries.map((e) => e.key || `${e.source_url}\u0000${e.source_revision}`)),
-  ]
-  const materialIds = entries.flatMap((e) => e.material_ids || [])
-  const del = await deleteEntries({ root, dirs })
-  let cache = null
-  if (removeCache) cache = await removeEnvoyMaterials({ keys, materialIds })
-  return { ...del, cache }
-}
-
 export async function changeDataRoot({ dataRoot, migrate }) {
   if (!isValidDataRoot(dataRoot)) throw new Error('dataRoot must be an absolute path')
   const newRoot = String(dataRoot).trim()
@@ -134,6 +122,10 @@ export async function changeDataRoot({ dataRoot, migrate }) {
   } catch {}
 
   if (migrate && oldIndex.entries.length > 0) {
+    const from = await fs.realpath(oldRoot)
+    const to = await fs.realpath(newRoot)
+    if (isInsideRoot(from, to) || isInsideRoot(to, from)) throw new Error('迁移目录不能重叠')
+    for (const entry of oldIndex.entries) await checkedArchivePath(oldRoot, entry)
     const existing = await fs.readdir(newRoot)
     if (existing.length > 0) throw new Error('目标目录非空，无法迁移（请选空目录或先清理）')
     for (const item of await fs.readdir(oldRoot)) {
@@ -145,7 +137,7 @@ export async function changeDataRoot({ dataRoot, migrate }) {
     }
     for (const e of newIndex.entries) {
       try {
-        await fs.access(join(newRoot, e.dir))
+        await checkedArchivePath(newRoot, e)
       } catch {
         throw new Error('迁移校验失败：缺少目录 ' + e.dir)
       }
@@ -158,7 +150,7 @@ export async function changeDataRoot({ dataRoot, migrate }) {
   if (migrated) {
     for (const e of oldIndex.entries) {
       try {
-        await fs.rm(join(oldRoot, e.dir), { recursive: true, force: true })
+        await fs.rm(await checkedArchivePath(oldRoot, e), { recursive: true })
       } catch {}
     }
     try {
@@ -401,8 +393,8 @@ export function apply(ctx) {
         const dirs = Array.isArray(body.dirs) ? body.dirs.map(String) : []
         if (!dirs.length) return sendJson(response, 400, { ok: false, error: 'dirs required' })
         const settings = await readSettings()
-        const result = await deleteByDirs(settings.dataRoot, dirs, body.removeEnvoyCache !== false)
-        sendJson(response, 200, { ok: result.errors.length === 0, ...result })
+        const result = await deleteEntries({ root: settings.dataRoot, dirs, removeEnvoyCache: body.removeEnvoyCache === true })
+        sendJson(response, 200, { ok: result.errors.length === 0 && !result.cache?.errors.length, ...result })
       }, 'envoy-manager delete')
 
       addRoute('/envoy-manager/delete-platform', async (request, response) => {
@@ -419,8 +411,8 @@ export function apply(ctx) {
         if (!dirs.length) {
           return sendJson(response, 200, { ok: true, deleted: [], notFound: [], errors: [], cache: { removed: [] } })
         }
-        const result = await deleteByDirs(settings.dataRoot, dirs, body.removeEnvoyCache !== false)
-        sendJson(response, 200, { ok: result.errors.length === 0, ...result })
+        const result = await deleteEntries({ root: settings.dataRoot, dirs, removeEnvoyCache: body.removeEnvoyCache === true })
+        sendJson(response, 200, { ok: result.errors.length === 0 && !result.cache?.errors.length, ...result })
       }, 'envoy-manager delete-platform')
 
       addRoute('/envoy-manager/cache', async (request, response) => {
@@ -584,7 +576,7 @@ export function apply(ctx) {
         }
         const body = await readJsonBody(request)
         const patch = {}
-        for (const key of ['autoSyncOnOpen', 'autoSyncOnStart', 'deleteEnvoyCache']) {
+        for (const key of ['autoSyncOnOpen', 'autoSyncOnStart']) {
           if (typeof body[key] === 'boolean') patch[key] = body[key]
         }
         if (typeof body.envoyBin === 'string') patch.envoyBin = body.envoyBin.trim()

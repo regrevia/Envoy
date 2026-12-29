@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { join, relative, resolve, isAbsolute, basename } from 'node:path'
 import { platformFor } from './platform.js'
 import { extractTitleAuthor, buildFolderName, shortId } from './naming.js'
+import { removeEnvoyMaterials } from './envoy-cache.js'
 
 export const INDEX_VERSION = 1
 
@@ -241,13 +242,26 @@ export async function dirSize(path) {
   return total
 }
 
-export async function deleteEntries({ root, dirs = [] }) {
+export async function checkedArchivePath(root, entry) {
+  const { dir } = entry
+  const target = join(root, dir)
+  const parts = dir.split('/')
+  if (!isInsideRoot(root, target) || parts.length !== 2 || parts.some(p => !p || p === '.' || p === '..' || p.includes('\\')) ||
+      parts[0] !== entry.platform || parts[1] !== entry.folder_name ||
+      !(await fs.lstat(join(root, entry.platform))).isDirectory() ||
+      !(await fs.lstat(target)).isDirectory()) {
+    throw new Error('invalid archive directory')
+  }
+  return target
+}
+
+export async function deleteEntries({ root, dirs = [], removeEnvoyCache = false, envoyHomeDir }) {
   const index = await readIndex(root)
   const wanted = [...new Set((dirs || []).map(String))]
   const deleted = []
   const notFound = []
   const errors = []
-  const deletedSet = new Set()
+  const removedEntries = []
 
   for (const dir of wanted) {
     const target = join(root, dir)
@@ -261,18 +275,34 @@ export async function deleteEntries({ root, dirs = [] }) {
       continue
     }
     try {
-      await fs.rm(target, { recursive: true, force: true })
+      await checkedArchivePath(root, entry)
+      await fs.rm(target, { recursive: true })
       deleted.push(dir)
-      deletedSet.add(dir)
+      removedEntries.push(entry)
     } catch (e) {
       errors.push({ dir, error: String((e && e.message) || e) })
     }
   }
 
-  if (deletedSet.size > 0) {
+  let cache = null
+  if (deleted.length) {
+    const deletedSet = new Set(deleted)
     index.entries = index.entries.filter((e) => !deletedSet.has(e.dir))
     await writeIndex(root, index)
+    if (removeEnvoyCache === true) {
+      const keepIds = new Set(index.entries.flatMap(e => e.material_ids || []))
+      const keepKeys = new Set(index.entries.flatMap(e => [e.key, entryKey(e)]))
+      const candidates = new Map()
+      for (const e of removedEntries) {
+        const key = entryKey(e)
+        if (!e.source_url || !e.source_revision || keepKeys.has(key)) continue
+        for (const id of e.material_ids || []) {
+          if (!keepIds.has(id)) candidates.set(id, key)
+        }
+      }
+      cache = await removeEnvoyMaterials({ envoyHomeDir, candidates })
+    }
   }
-  return { deleted, notFound, errors }
+  return { deleted, notFound, errors, cache }
 }
 

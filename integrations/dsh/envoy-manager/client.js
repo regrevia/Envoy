@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
       const [platform, setPlatform] = useState('all')
       const [query, setQuery] = useState('')
       const [showOld, setShowOld] = useState(false)
-      const [removeCache, setRemoveCache] = useState(true)
+      const [removeCache, setRemoveCache] = useState(false)
       const [busy, setBusy] = useState(false)
       const [syncInfo, setSyncInfo] = useState(null)
       const [notice, setNotice] = useState('')
@@ -89,7 +89,6 @@ window.__ModuleLoader__.load({
       const [migrateOnChange, setMigrateOnChange] = useState(true)
       const [autoOpen, setAutoOpen] = useState(true)
       const [autoStart, setAutoStart] = useState(true)
-      const [deleteCacheSetting, setDeleteCacheSetting] = useState(true)
       const [runtimeDirDraft, setRuntimeDirDraft] = useState('')
       const [page, setPage] = useState(0)
       const [douyinLogin, setDouyinLogin] = useState(null)
@@ -293,10 +292,8 @@ window.__ModuleLoader__.load({
             const st = d.settings
             setSettings(st)
             setRootDraft(st.dataRoot || '')
-            setRemoveCache(st.deleteEnvoyCache !== false)
             setAutoOpen(st.autoSyncOnOpen !== false)
             setAutoStart(st.autoSyncOnStart !== false)
-            setDeleteCacheSetting(st.deleteEnvoyCache !== false)
             setRuntimeDirDraft(st.douyinRuntimeDir || '')
           })
           .catch(() => {})
@@ -358,14 +355,14 @@ window.__ModuleLoader__.load({
       const afterDelete = async (d) => {
         if (d && d.cache && d.cache.removed && d.cache.removed.length) {
           setNotice('已删除 ' + (d.deleted ? d.deleted.length : 0) + ' 条；同时清理 Envoy 缓存 ' + d.cache.removed.length + ' 个文件')
-        } else if (d && d.errors && d.errors.length) {
-          setError('部分删除失败：' + JSON.stringify(d.errors.slice(0, 3)))
         } else {
           setNotice('已删除 ' + (d && d.deleted ? d.deleted.length : 0) + ' 条')
         }
         setDetail(null)
         setSelected({})
         await refreshAll()
+        const failures = (d.errors || []).length + (d.cache?.errors || []).length
+        if (failures) setError('有 ' + failures + ' 项未能删除，请检查归档和缓存。')
       }
 
       const deleteDirs = async (dirs) => {
@@ -373,6 +370,7 @@ window.__ModuleLoader__.load({
         const msg =
           '确认删除 ' + dirs.length + ' 条存档？' +
           (removeCache ? '\n将同时删除对应的 Envoy 缓存（mat 文件）。' : '\n只删除归档库，保留 Envoy 缓存。')
+        setRemoveCache(false)
         if (!window.confirm(msg)) return
         setBusy(true)
         setError('')
@@ -384,7 +382,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ dirs, removeEnvoyCache: removeCache }),
           })
           const d = await r.json()
-          if (!r.ok || d.ok === false) throw new Error(d.error || '删除失败')
+          if (!r.ok || !Array.isArray(d.deleted)) throw new Error(d.error || '删除失败')
           await afterDelete(d)
         } catch (err) {
           setError(String((err && err.message) || err))
@@ -397,6 +395,7 @@ window.__ModuleLoader__.load({
         if (platform === 'all') return
         const label = PLATFORM_LABELS[platform] || platform
         const msg = '确认清空「' + label + '」平台的全部存档？' + (removeCache ? '\n将同时删除对应的 Envoy 缓存。' : '')
+        setRemoveCache(false)
         if (!window.confirm(msg)) return
         setBusy(true)
         setError('')
@@ -408,7 +407,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ platform, removeEnvoyCache: removeCache }),
           })
           const d = await r.json()
-          if (!r.ok || d.ok === false) throw new Error(d.error || '删除失败')
+          if (!r.ok || !Array.isArray(d.deleted)) throw new Error(d.error || '删除失败')
           await afterDelete(d)
         } catch (err) {
           setError(String((err && err.message) || err))
@@ -500,14 +499,12 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({
               autoSyncOnOpen: autoOpen,
               autoSyncOnStart: autoStart,
-              deleteEnvoyCache: deleteCacheSetting,
               douyinRuntimeDir: runtimeDirDraft.trim(),
             }),
           })
           const d = await r.json()
           if (!r.ok || d.ok !== true) throw new Error(d.error || '保存失败')
           setSettings(d.settings)
-          setRemoveCache(d.settings.deleteEnvoyCache !== false)
           setNotice('设置已保存')
           await Promise.all([refreshAll(), loadDouyinStatus()])
         } catch (err) {
@@ -879,12 +876,6 @@ window.__ModuleLoader__.load({
               { style: { ...MUTED, display: 'flex', alignItems: 'center', gap: 4 } },
               h('input', { type: 'checkbox', checked: autoStart, onChange: (ev) => setAutoStart(ev.target.checked) }),
               'DSH 启动时自动同步',
-            ),
-            h(
-              'label',
-              { style: { ...MUTED, display: 'flex', alignItems: 'center', gap: 4 } },
-              h('input', { type: 'checkbox', checked: deleteCacheSetting, onChange: (ev) => setDeleteCacheSetting(ev.target.checked) }),
-              '删除条目时同时清理 Envoy 缓存',
             ),
           ),
           h(

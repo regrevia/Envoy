@@ -4,7 +4,6 @@ import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { syncFromEnvoy, listEntries, deleteEntries, readIndex } from '../lib/library.js'
-import { removeEnvoyMaterials } from '../lib/envoy-cache.js'
 import { changeDataRoot } from '../index.js'
 import { readSettings, writeSettings } from '../lib/settings.js'
 
@@ -53,19 +52,14 @@ test('P8 acceptance: sync across platforms, folder naming, dedupe, delete + cach
   const dyLatest = entries.filter((e) => e.platform === 'douyin' && e.is_latest)
   assert.equal(dyLatest.length, 1)
 
-  // delete the bilibili entry from the library only
+  // delete the bilibili entry with explicit cache cleanup
   const bili = entries.find((e) => e.platform === 'bilibili')
-  const del = await deleteEntries({ root, dirs: [bili.dir, '../escape'] })
+  const del = await deleteEntries({ root, dirs: [bili.dir, '../escape'], envoyHomeDir: envoyHome, removeEnvoyCache: true })
   assert.equal(del.deleted.length, 1)
   assert.equal(del.errors.length, 1)
   assert.equal((await readIndex(root)).entries.length, 3)
 
-  // delete its envoy cache by source_url+revision and remove the material file
-  const cache = await removeEnvoyMaterials({
-    envoyHomeDir: envoyHome,
-    keys: ['https://www.bilibili.com/video/BV1\u0000b1'],
-  })
-  assert.deepEqual(cache.removed, ['mat-bili.json'])
+  assert.deepEqual(del.cache.removed, ['mat-bili.json'])
   assert.equal(await exists(join(materials, 'mat-bili.json')), false)
 
   // re-sync after removing the bilibili cache: only the remaining three materials are present,

@@ -12,9 +12,9 @@
   - 打开页面自动同步（60 秒内最多一次）
   - DSH / 插件启动时自动同步（开关可关）
 - **管理页**：平台筛选（抖音/B站/YouTube/GitHub/网页/本地）、搜索、显示旧版本、表格（标题/作者/平台/时间/大小）、详情（文件清单 + 文本预览）、100 条/页分页
-- **删除**：单条 / 批量 / 清空整个平台；默认同时删除对应 Envoy 缓存（`mat-*.json` + `.expires`）；越界路径拒绝
+- **删除**：单条 / 批量 / 清空整个平台；默认保留 Envoy 缓存，可单次勾选清理（`mat-*.json` + `.expires`）；越界路径拒绝
 - **Envoy 缓存统计**：`envoy cache status --json` 的分类占用；「清理过期缓存」先 dry-run 展示可回收量再确认执行
-- **设置**：数据根目录（可迁移）/ 运行环境位置 / 三个自动化开关 / Envoy 可执行文件路径 / 抖音读取环境（`douyinToolsDir` / `douyinPython`）
+- **设置**：数据根目录（可迁移）/ 运行环境位置 / 两个自动同步开关 / Envoy 可执行文件路径 / 抖音读取环境（`douyinToolsDir` / `douyinPython`）
 - **抖音读取**：新 DSH 工具 `douyin_read`（Chromium 浏览器页面内 detail → 本地转写 + 字幕 OCR 校正 → 入库）；用户消息里的抖音链接自动路由到它（覆盖 envoy_read 的默认提示）
 - **抖音登录**：管理页「抖音登录」卡片（状态检测、打开浏览器扫码登录、导入 cookies.txt、清除登录态）
 
@@ -102,7 +102,6 @@
   "dataRoot": "C:\\Users\\<your-name>\\envoy-data",
   "autoSyncOnOpen": true,
   "autoSyncOnStart": true,
-  "deleteEnvoyCache": true,
   "envoyBin": "",
   "douyinRuntimeDir": "",
   "douyinToolsDir": "",
@@ -166,7 +165,7 @@
 ## 删除语义
 
 - 库删除：删 `<root>\<platform>\<folder>` 并从 `_index.json` 移除
-- 勾选「同时清理 Envoy 缓存」（默认开）：按 `material_ids` 或 `source_url + source_revision` 匹配 `~/.envoy/materials/mat-*.json`，一并删 `.expires`
+- 勾选「同时清理 Envoy 缓存」（默认关闭，仅本次有效）：接口须显式传入 `removeEnvoyCache: true`。仅清理成功删除且无保留条目引用的材料，按 `material_ids` 和 `source_url + source_revision` 同时匹配 `~/.envoy/materials/mat-*.json`，一并删 `.expires`
 - 路径越界（`../`、绝对路径）一律拒绝
 
 ## 卸载与清理
@@ -197,7 +196,7 @@ node --check index.js client.js
 node --test test/p2.test.mjs test/p4p5.test.mjs test/acceptance.test.mjs test/douyin.test.mjs
 ```
 
-共 30 个测试：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择 / PyAV 版本约束 / 断点续传 / OCR 闸门选文本。另含 6 项 Python 测试（`test/test_ocr_gate.py`）。
+测试覆盖：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择 / PyAV 版本约束 / 断点续传 / OCR 闸门选文本。另含 6 项 Python 测试（`test/test_ocr_gate.py`）。
 
 安全说明见 [docs/SECURITY.md](docs/SECURITY.md)。
 
