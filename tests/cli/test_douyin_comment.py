@@ -47,3 +47,12 @@ def test_login_stops(monkeypatch):
     result = read(monkeypatch, "comment_id=123", error=browser.BrowserChallengeRequired(
         "Login required", failure_kind="login_required"))
     assert result.errors[0].code in {reader.ErrorCode.CHALLENGE_REQUIRED, reader.ErrorCode.AUTH_REQUIRED}
+
+
+def test_only_selected_reply_supplies_literal_timecodes(monkeypatch):
+    rows = (ROWS[0], {**ROWS[1], "text": "看看 1:23:45 1:23:45 88:88"})
+    result = read(monkeypatch, "comment_id=123&reply_id=456", rows)
+    details = result.coverage.modalities["text"].details
+    assert details["explicit_timecodes"] == ["1:23:45"] and details["draft_eligible"]
+    clipped = read(monkeypatch, "comment_id=123", ({**ROWS[0], "truncated": True},))
+    assert not clipped.coverage.modalities["text"].details["draft_eligible"]

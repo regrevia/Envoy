@@ -924,6 +924,8 @@ def _payload_needs_user_action(payload: dict) -> dict | None:
         action = details.get("needs_user_action") if isinstance(details, dict) else None
         return action if isinstance(action, dict) else None
 
+    if direct := from_details(payload):
+        return direct
     for error in payload.get("errors") or []:
         if isinstance(error, dict):
             action = from_details(error.get("details"))
@@ -1698,6 +1700,21 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
         if resources:
             head += f" / {len(resources)} resources"
     lines = [head]
+    if tool == "envoy_read" and result in {"partial", "blocked"}:
+        action = _payload_needs_user_action(payload) or {}
+        if (diagnosis.requires_handoff(payload)
+                or any(isinstance(o, dict) and o.get("kind") == "in_chat_sign_in"
+                       for o in action.get("options") or [])):
+            token = action.get("action_id")
+            reference = f"action_id={token}" if token else "original URL"
+            lines.append(
+                f"Pause this source ({reference}). If the requested material is missing, ask now: "
+                "browser sign-in or verification, or use only visible material?"
+            )
+            lines.append(
+                "Open only by consent. Once verified, resume the original URL, scope and question. "
+                "On cancel, refusal or timeout keep partial evidence and do not reopen."
+            )
     video = _video_details(payload)
     if video.get("download_checkpoints"):
         lines.append(

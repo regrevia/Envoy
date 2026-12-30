@@ -169,6 +169,7 @@ _DIAGNOSES = {
 
 _BY_CODE = {
     "auth_required": LOGIN_REQUIRED,
+    "cookies_required": LOGIN_REQUIRED,
     "challenge_required": LOGIN_REQUIRED,
     "missing_capability": CAPABILITY_MISSING,
     "expired_resource": MATERIAL_EXPIRED,
@@ -241,6 +242,16 @@ def kind_diagnosis(kind: str) -> Diagnosis:
     return _DIAGNOSES.get(kind, _DIAGNOSES[UNKNOWN])
 
 
+def requires_handoff(payload: dict) -> bool:
+    return payload.get("result") in ("blocked", "partial") and (
+        any(isinstance(error, dict) and error.get("code") in
+            ("auth_required", "challenge_required", "cookies_required")
+            for error in payload.get("errors") or [])
+        or any(isinstance(need, dict) and need.get("type") == "authenticate"
+               for need in payload.get("needs") or [])
+    )
+
+
 def attach(payload: dict) -> dict | None:
     """Stamp ``payload["diagnosis"]`` from a serialized read payload.
 
@@ -251,6 +262,11 @@ def attach(payload: dict) -> dict | None:
 
     if not isinstance(payload, dict):
         return None
+    if requires_handoff(payload):
+        payload["host_policy"] = {
+            "pause": "affected_source", "foreground_fallback": False,
+            "open_requires_consent": True, "resume_after": "verified",
+        }
     existing = payload.get("diagnosis")
     if isinstance(existing, dict):
         return existing

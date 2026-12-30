@@ -54,6 +54,10 @@ def minute_cards(report, duration):
         if any(n is not None and (type(n) is not int or n < 0) for n in counts.values()):
             raise ValueError("Counts must be non-negative integers or null")
         minutes[start] = (key, counts, fields.get("topic"))
+    uncertainty = report.get("clock_error_seconds")
+    if uncertainty is not None and (type(uncertainty) not in (int, float) or
+                                    not math.isfinite(uncertainty) or uncertainty < 0):
+        raise ValueError("Clock uncertainty must be non-negative seconds")
     cards = []
     step = timedelta(minutes=1)
     for minute, (key, counts, topic) in minutes.items():
@@ -69,6 +73,8 @@ def minute_cards(report, duration):
                 continue
             card = {
                 "id": key, "minute_utc": minute.isoformat(), "counts": counts,
+                "minute_end_utc": (minute + step).isoformat(),
+                "missing_metrics": [name for name, value in counts.items() if value is None],
                 "previous": minutes[minute-step][1][metric] if minute-step in minutes else None,
                 "next": minutes[minute+step][1][metric] if minute+step in minutes else None,
                 "mapped_seconds": [a, b], "partial_minute": b - a < 60,
@@ -79,7 +85,46 @@ def minute_cards(report, duration):
     if not cards and any(counts[metric] for _, counts, _ in minutes.values()):
         raise ValueError("No matching recording interval. Check calibration.")
     return sorted(cards, key=lambda c: (-c["counts"][metric], c["mapped_seconds"][0])), {
-        "metric": metric, "units": _UNITS, "resolution_seconds": 60,
+        "clock_error_seconds": uncertainty, "metric": metric, "units": _UNITS, "resolution_seconds": 60,
         "missing_minutes": sum(counts[metric] is None for _, counts, _ in minutes.values()),
         "note": "Full-minute aggregates. Timing within the minute and causality are unknown.",
     }
+
+
+def review_sessions(path, options):
+    """Inspect a scoped, anonymized export without contacting the platform."""
+    if (not isinstance(options, dict) or set(options) - {"scope", "session_id"}
+            or not isinstance(options.get("scope"), str) or not options["scope"].strip()):
+        raise ValueError("Specify the authorized account and date range in scope")
+    selected = options.get("session_id")
+    if "session_id" in options and (not isinstance(selected, str) or not selected.strip()):
+        raise ValueError("Select a session by id")
+    status, rows = snapshot(path, review_scope=options["scope"])
+    result = {"source": "local_export", "sessions": []}
+    if rows is None:
+        return {**result, "result": status}
+    if selected and selected not in rows:
+        return {**result, "result": "not_found"}
+    units = {"entries": "visits", "viewers": "people", "new_followers": "people",
+             "average_stay_seconds": "seconds"}
+    for key, fields in rows.items():
+        if selected and key != selected:
+            continue
+        start = _instant(fields.get("start"))
+        duration = fields.get("duration_seconds")
+        replay = fields.get("replay", "unknown")
+        if (type(duration) is not int or duration <= 0
+                or replay not in ("unknown", "available", "unavailable")):
+            raise ValueError("Invalid session duration or replay status")
+        session = {"id": key, "start_utc": start.isoformat(), "duration_seconds": duration, "replay": replay}
+        if selected:
+            for name in units:
+                value = fields.get(name)
+                if value is not None and (type(value) is not int or value < 0):
+                    raise ValueError("Expected non-negative whole units or null")
+                session[name] = value
+            result["units"] = units
+        result["sessions"].append(session)
+        if len(result["sessions"]) > 100:
+            raise ValueError("Narrow the export to at most 100 sessions")
+    return {**result, "result": "ready" if rows else "no_data"}

@@ -53,3 +53,9 @@ def test_a_code_that_needs_a_human_says_so_in_the_catalog():
     assert "envoy_auth" in by_code["auth_required"]["next_step"]
     # A refused egress is not a sign-in problem; retrying it is waste.
     assert by_code["source_unavailable"]["needs_user_action"] is False
+
+
+def test_local_review_discovery_needs_no_network():
+    commands = capabilities.capability_catalog()["offline_commands"]
+    assert not commands["plan"]["network"]
+    assert commands["watch --once"]["continuous"] is False

@@ -35,13 +35,19 @@ def _unique(pairs):
     return result
 
 
-def snapshot(path):
+def snapshot(path, *, review_scope=None):
     before = stamp(path)
     with path.open("rb") as handle:
         raw = handle.read(8_388_609)
     if len(raw) > 8_388_608 or stamp(path) != before:
         raise ValueError("Snapshot is changing or exceeds 8 MiB")
     data = json.loads(raw, object_pairs_hook=_unique)
+    if review_scope is not None:
+        if (not isinstance(data, dict) or data.get("schema") != "envoy.snapshot/1"
+                or data.get("scope") != review_scope):
+            raise ValueError("Verify report scope and schema")
+        if data.get("status") in ("challenge_required", "permission_denied", "unsupported"):
+            return data["status"], None
     if (not isinstance(data, dict) or data.get("schema") != "envoy.snapshot/1"
             or data.get("complete") is not True or data.get("status") != "ok"
             or not isinstance(data.get("scope"), str) or not data["scope"].strip()):

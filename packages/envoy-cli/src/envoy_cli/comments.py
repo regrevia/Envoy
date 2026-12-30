@@ -101,7 +101,7 @@ def visible_comments(page, url):
                 if (tieba) {
                     const post = el.closest('.l_post');
                     if (!post || !post.closest('#j_p_postlist,.p_postlist')) continue;
-                    if (!ids.length && post === el && field(post, 'post_no') === '1') continue;
+                    if (post === el && field(post, 'post_no') === '1' && !target.reply_id) continue;
                     work = field(post, 'thread_id') || target.work_id;
                 } else if (weibo) {
                     const thread = el.closest('[data-status-id],.WB_feed_repeat,.comment-list,.comments,#comment');
@@ -189,6 +189,13 @@ def read_comment(request, locator, dns_cache):
         reader=name, comment_status="visible_subset" if section else "matched", **locator
     )
     coverage = result.coverage.modalities["text"]
+    if not section:
+        # Only cite literal timestamps in the selected comment, never its parent.
+        selected = lines[-1]
+        coverage.details["explicit_timecodes"] = list(dict.fromkeys(
+            re.findall(r"(?<![0-9:])(?:[0-9]{1,2}:)?[0-5]?[0-9]:[0-5][0-9](?![0-9:])", selected)
+        ))[:16]
+        coverage.details["draft_eligible"] = not any(row.get("truncated") for row in page.comments)
     if section:
         coverage.details.update(visible_count=len(lines), complete=False)
         coverage.unresolved.append("Visible comments only. Collapsed or unloaded replies may be missing.")

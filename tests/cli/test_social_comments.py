@@ -121,6 +121,7 @@ def test_tieba_sample_excludes_first_floor_and_caps_visible_rows(chromium):
     ) + "</div>"
     page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=body))
     page.goto(url)
+    assert comments.visible_comments(page, POST + "?pid=1") == ()
     rows = comments.visible_comments(page, url)
     assert [row["id"] for row in rows] == [str(n) for n in range(2, 52)]
     page.close()

@@ -44,6 +44,10 @@ def capability_catalog() -> dict:
     return {
         "schema_version": CAPABILITY_SCHEMA_VERSION,
         "runtime": "standalone_cli_mcp",
+        "offline_commands": {
+            "plan": {"inputs": ["local_file", "creator_review"], "network": False},
+            "watch --once": {"schema": "envoy.snapshot/1", "network": False, "continuous": False},
+        },
         "credential_access": "isolated_envoy_browser_profile_only",
         "inputs": {
             "supported": [

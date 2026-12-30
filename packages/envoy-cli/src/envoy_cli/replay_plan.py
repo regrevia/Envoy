@@ -95,6 +95,12 @@ def _windows(duration, points, top_k, width, total):
 
 
 def plan(request):
+    if "creator_review" in request:
+        from .replay_metrics import review_sessions
+
+        if set(request) != {"path", "creator_review"}:
+            raise ValueError("Request the session export separately from a media scan")
+        return review_sessions(local_file(request["path"]), request["creator_review"])
     if set(request) - {"path", "scan", "top_k", "window_seconds", "max_asr_seconds", "budget", "report"}:
         raise ValueError("Unknown plan option")
     path = local_file(request.get("path"))
@@ -104,7 +110,17 @@ def plan(request):
         size = path.stat().st_size
         tools = [tool for tool in ("ffmpeg", "ffprobe")
                  if kind == "video" and not shutil.which(os.getenv(tool.upper() + "_BIN", tool))]
+        watch_available = False
+        if path.suffix.lower() == ".json" and size <= min(8_388_608, budget.max_download_bytes):
+            from .local_watch import snapshot
+
+            try:
+                snapshot(path)
+                watch_available = True
+            except (ValueError, RecursionError, OSError):
+                pass
         return {
+            "watch_available": watch_available,
             "result": "ready", "kind": kind, "bytes": size,
             "read_method": "envoy_read" if kind != "unsupported" else None,
             "missing_tools": tools, "cost": "unknown",

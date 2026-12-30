@@ -99,6 +99,11 @@ def test_report_maps_midnight_and_disconnected_minutes(tmp_path):
     assert cards[0]["previous"] == 1 and cards[0]["next"] is None
     assert cards[0]["partial_minute"] and cards[0]["topic"] == "问答"
     assert details["missing_minutes"] == 1
+    assert details["clock_error_seconds"] is None
+    assert "online" in cards[0]["missing_metrics"]
+    assert minute_cards({**report, "clock_error_seconds": 1.5}, 70)[1]["clock_error_seconds"] == 1.5
+    with pytest.raises(ValueError, match="uncertainty"):
+        minute_cards({**report, "clock_error_seconds": -1}, 70)
     with pytest.raises(ValueError, match="scope"):
         minute_cards({**report, "scope": "another session"}, 70)
     with pytest.raises(ValueError, match="calibration"):
@@ -138,3 +143,29 @@ def test_only_an_explicit_metric_selects_report_windows(tmp_path, monkeypatch):
     report["metric"] = "gifters"
     result = replay_plan.plan(request)
     assert not result["windows"] and result["report"]["missing_minutes"] == 2
+
+
+def test_review_is_explicit_scoped_and_distinguishes_missing(tmp_path):
+    path = tmp_path / "sessions.json"
+    request = {"path": str(path), "creator_review": {"scope": "room-1/day-1"}}
+    fields = {"start": "2026-12-16T23:59:00+08:00", "duration_seconds": 120,
+              "replay": "unavailable", "entries": 0, "private": "excluded"}
+    export(path, [{"id": "a", "fields": fields}, {"id": "b", "fields": fields}])
+    summary = replay_plan.plan(request)
+    assert len(summary["sessions"]) == 2 and "private" not in str(summary)
+    assert summary["sessions"][0]["replay"] == "unavailable"
+    assert "entries" not in summary["sessions"][0]
+    request["creator_review"]["session_id"] = "a"
+    detail = replay_plan.plan(request)["sessions"][0]
+    assert detail["entries"] == 0 and detail["viewers"] is None
+    assert replay_plan.plan({"path": str(path)})["watch_available"]
+    export(path, [])
+    assert replay_plan.plan(request)["result"] == "not_found"
+    request["creator_review"].pop("session_id")
+    assert replay_plan.plan(request)["result"] == "no_data"
+    export(path, [], scope="other")
+    with pytest.raises(ValueError, match="scope"):
+        replay_plan.plan(request)
+    for status in ("challenge_required", "permission_denied", "unsupported"):
+        export(path, [], status=status, complete=False)
+        assert replay_plan.plan(request)["result"] == status

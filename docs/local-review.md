@@ -79,3 +79,15 @@ echo '{"path":"minutes.json","cursor":"替换为上次的 next_cursor"}' | envoy
 - 使用导出程序完整写入临时文件后原子替换。每份文件最多 8 MiB、1 万条记录，每条最多 64 个标量字段。记录或字段缺失、文件未写完、来源范围变化或导出报错时停止，保留原游标。未知值显式写成 null。当前不推断删除。
 - 本地检查点只保存哈希。缓存清理可移除超过 30 天的旧游标。游标失效后重新确认来源再建立基线。
 - 每次只比较指定文件一次，不连接平台、不启动后台服务，不会自动发送消息。输出反映导出时的数据，不代表平台实时状态。
+
+## 本地场次导出（开发版）
+
+运行 `envoy plan --request-json -`，从标准输入传入以下请求。仅检查获准的本地脱敏文件，不连接直播后台。
+
+```json
+{"path":"sessions.json","creator_review":{"scope":"room-1/2026-12-16"}}
+```
+
+文件采用上文的 `envoy.snapshot/1`。scope 必须和导出时的账号及日期范围一致。每条记录用匿名场次 ID，fields 需有带时区的 start、正整数 duration_seconds，可选 replay（available、unavailable 或 unknown）。一次最多列出 100 场。在 creator_review 内指定 session_id 才读进房人次 entries、观看人数 viewers、新增关注人数 new_followers 和平均停留整秒 average_stay_seconds。缺失指标返回 null。导出状态 challenge_required、permission_denied 或 unsupported 会停止读取。
+
+普通 JSON 文件检查另返回 watch_available，表示当前文件是否符合完整快照要求。分钟报表 report 可传非负 clock_error_seconds 表示用户估计的时钟偏差，未校准时留空。候选卡的 missing_metrics 标明缺失指标。
