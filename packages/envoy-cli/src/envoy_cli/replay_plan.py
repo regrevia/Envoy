@@ -127,6 +127,14 @@ def plan(request):
         if (parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username is not None
                 or any(_is_sensitive_query_key(k) for k, _ in parse_qsl(parsed.query, keep_blank_values=True))):
             raise ValueError("Expected a public URL without credentials")
+        from .release_sources import source_kind
+
+        publication = source_kind(url)
+        if publication:
+            return {"result": "ready", "kind": publication, "network": False,
+                    "authorization": "public", "cost": "one HTTPS request up to 8 MiB",
+                    "watch_available": True, "read_method": "watch --once", "min_interval_seconds": 60,
+                    "support": "public_metadata_only", "availability": "unknown"}
         review = is_creator_review(url)
         locator = target(url)
         kind = "creator_review" if review else "comment" if locator is not None else classify_public_url(url)

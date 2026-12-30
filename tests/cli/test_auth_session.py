@@ -974,3 +974,29 @@ def test_background_only_action_refuses_foreground_without_launch(monkeypatch):
     result = mcp._auth_payload({"action": "open", "action_id": key, "visible": True})
     assert result["result"] == "blocked" and result["reason_code"] == "background_only"
     assert authflow.load_auth_action(key)["status"] == "pending"
+
+
+def test_second_sign_in_retires_cached_verification_but_not_waiting_tasks(monkeypatch):
+    from envoy_cli import auth_window
+
+    first, second, pending, unrelated = [
+        authflow.create_auth_action("https://" + path) for path in (
+            "www.douyin.com/video/1", "m.douyin.com/video/2", "www.douyin.com/video/3", "example.org/work",
+        )
+    ]
+    key = first["action_id"]
+    auth_session._write_state(key, {"status": "signed_in"})
+    for item in (first, unrelated):
+        authflow.record_verification(item["action_id"], {"page_access": True, "headless_reusable": True})
+    monkeypatch.setattr(auth_window, "verify_source", lambda _: pytest.fail("should not read as a different account"))
+    assert mcp._auth_payload({"action": "status", "action_id": key})["status"] == "verified"
+    new = second["action_id"]
+    auth_session._write_state(new, {"status": "waiting", "attempt_id": "fresh"})
+    assert not auth_session._write_worker_state(new, {"status": "signed_in"}, "stale")
+    assert authflow.resolve_resume_token(first["resume_token"])
+    assert auth_session._write_worker_state(new, {"status": "signed_in"}, "fresh")
+    result = mcp._auth_payload({"action": "status", "action_id": key})
+    assert result["result"] == "blocked" and result["reason"] == "another_sign_in"
+    assert not authflow.resolve_resume_token(first["resume_token"])
+    assert authflow.load_auth_action(pending["action_id"])["status"] == "pending"
+    assert authflow.load_auth_action(unrelated["action_id"])["status"] == "ok"

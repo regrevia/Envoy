@@ -221,6 +221,27 @@ def _action_start_lock(action_id: str):
     )
 
 
+def _retire_previous_handoffs(action_id: str) -> None:
+    """A new sign-in may change accounts. Never reuse a previous account's verification."""
+    current = authflow.load_auth_action(action_id)
+    if not current:
+        return
+
+    def site(action):
+        return urllib.parse.urlsplit(_login_url(str(action.get("source_url") or ""))).hostname
+
+    host = site(current)
+    for other in authflow.list_auth_actions():
+        key = other.get("action_id")
+        if not key or key == action_id or other.get("status") not in {"pending", "ok", "verifying", "failed"}:
+            continue
+        if not host or site(other) != host:
+            continue
+        if other["status"] in {"ok", "verifying"} or read_state(key).get("status") == "signed_in":
+            authflow.update_auth_action(key, status="canceled", invalidated_reason="another_sign_in",
+                                        last_verification=None)
+
+
 def _write_worker_state(action_id: str, payload: dict, attempt_id: str) -> bool:
     """Publish worker state only while this attempt still owns the action."""
 
@@ -230,6 +251,8 @@ def _write_worker_state(action_id: str, payload: dict, attempt_id: str) -> bool:
     current_attempt = str(current.get("attempt_id") or "")
     if current_attempt and current_attempt != attempt_id:
         return False
+    if payload.get("status") == "signed_in":
+        _retire_previous_handoffs(action_id)
     safe_payload = dict(payload)
     if safe_payload.get("final_url"):
         safe_payload["final_url"] = authflow.redact_auth_result_url(
@@ -433,7 +456,7 @@ def status(action_id: str) -> dict:
         "phase": str(current.get("phase") or ""),
         "browser": "visible" if current.get("visible") else "background",
         "egress_blocked": bool(current.get("egress_blocked")),
-        "reason": str(current.get("reason") or ""),
+        "reason": str(action.get("invalidated_reason") or current.get("reason") or ""),
         "browser_alive": alive,
         "action_status": action.get("status"),
         "action_url": action.get("source_url"),

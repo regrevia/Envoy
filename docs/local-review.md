@@ -131,3 +131,18 @@ echo '{"path":"minutes.json","cursors":["替换为任务甲的游标","替换为
 ```
 
 `subscriptions` 按输入顺序给出各自的 `events`。每个订阅独立确认交付，再保存共用的 `next_cursor`。两个游标相同时可以共用一次条件请求，游标不同时读取一次完整快照并分别对比。范围不同、游标损坏或数据不完整时整批停止，保留旧游标。独立启动的进程不会自动合并。
+
+### 用同一套命令跟踪跨平台发布
+
+从 0.1.81 起，以下两种公开地址可直接交给 `plan` 或 `watch`。例如核对一个项目发版后，包管理器能否看到对应的新版本。仅在用户要求时检查，不安装或更新软件。
+
+```sh
+echo '{"url":"https://api.github.com/repos/regrevia/Envoy/events"}' | envoy plan --request-json -
+echo '{"url":"https://api.github.com/repos/regrevia/Envoy/events"}' | envoy watch --once --request-json -
+echo '{"url":"https://registry.npmjs.org/envoy-dsh"}' | envoy watch --once --request-json -
+```
+
+- 每个来源单独保存 `next_cursor`，下次把它作为同一 URL 的 `cursor`。首次仅建立基线。比较两个来源的 `changes.version` 时注意 Git 标签可能有 v 前缀。不会根据其中一个来源推断另一个已经发布。
+- [GitHub 官方事件接口](https://docs.github.com/en/rest/activity/events)只检查最新一页公开事件，筛选已发布的 ReleaseEvent。上次边界已滑出窗口时返回 blocked，需先核对缺口再重建基线。事件可能延迟，检查结果不代表完整历史。
+- [npm 公开包元数据](https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md)支持不带组织前缀的单个包，按版本号和发布时间比较。只移动 latest 标签不会产生新版本事件。条目消失时停止核对，不推断下架。
+- `published_at` 来自平台，`checked_at` 是本次 HTTP 检查时间。至少间隔 60 秒，遵守更长的 X-Poll-Interval。遇到限流或错误即停。限时 JSONL 可显式设置 `max_work_seconds` 为 180。不会保存发布正文、作者或安装脚本。平台事件通过条件轮询获得，没有创建 webhook 或启动服务。

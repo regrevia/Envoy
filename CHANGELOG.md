@@ -2,6 +2,13 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.81 - 2026-12-30
+
+- 同站完成新的登录交接后，旧验证结果和对应的恢复令牌失效，防止切换账号后误报已验证。
+- 同一个 `plan` 和 `watch` 可核对 GitHub 公开发布事件与 npm 新版本。遵守轮询间隔，事件缺页时停止，不自动更新软件。[使用示例](https://github.com/regrevia/Envoy/blob/v0.1.81/docs/local-review.md)
+
+Track GitHub release events and npm versions with bounded conditional checks. Gaps stop delivery without advancing the cursor. No automatic upgrades. A new sign-in retires earlier verification results for the same site.
+
 ## 0.1.80 - 2026-12-30
 
 - 只装了对应版本 Chromium 无头浏览器时也能后台读取。每个任务独立建页，用户接手验证窗口后停止自动滚动和点击，只在原链接恢复时读取。

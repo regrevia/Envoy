@@ -8,6 +8,7 @@ import re
 import time
 
 from . import collections, storage
+from .release_sources import releases, source_kind
 
 
 def digest(value):
@@ -100,6 +101,21 @@ def _public_snapshot(request, previous, deadline):
             or any(ord(c) <= 32 for c in url) or not _is_public_http_url(url, {})):
         raise ValueError("Expected a public HTTPS snapshot URL without credentials, query or fragment")
     scope = digest([url, label, "envoy.snapshot/1"])
+    kind = source_kind(url)
+    stats = {}
+    if kind:
+        gate = cache_dir("watch-cursors") / f"poll-{digest(url.lower())}.json"
+        from .media import interprocess_file_lock
+
+        with interprocess_file_lock(gate.with_suffix(".lock"), max_wait_seconds=0.5,
+                                    busy_message="Another publication check is in progress"):
+            after = (collections._read(gate) or {}).get("after", 0)
+            if type(after) not in (int, float) or not math.isfinite(after):
+                raise ValueError("Invalid publication check time")
+            remaining = after - time.time()
+            if remaining > 0:
+                raise ValueError(f"Publication checks paused. Retry after {math.ceil(remaining)} seconds.")
+            collections._write(gate, {"after": time.time() + 60})
     conditional = http_cache.validators(previous)
     headers = {"Accept": "application/json", "Accept-Encoding": "identity", **conditional}
     remaining = deadline - time.monotonic()
@@ -110,8 +126,18 @@ def _public_snapshot(request, previous, deadline):
             with client.stream("GET", url, headers=headers) as response:
                 if time.monotonic() >= deadline:
                     raise TimeoutError
+                if kind:
+                    interval = response.headers.get("x-poll-interval", "60")
+                    if not re.fullmatch("[0-9]{1,8}", interval):
+                        raise ValueError("Invalid polling interval. Stop polling.")
+                    delay = max(60, int(interval))
+                    retry = response.headers.get("retry-after", "")
+                    if re.fullmatch("[0-9]{1,8}", retry):
+                        delay = max(delay, int(retry))
+                    collections._write(gate, {"after": time.time() + delay})
+                    stats.update(source=kind, min_interval_seconds=delay)
                 if response.status_code == 304 and conditional:
-                    return None, {}, {"http_status": 304, "bytes": 0}
+                    return None, {}, {"http_status": 304, "bytes": 0, **stats}
                 if response.status_code != 200:
                     retry = response.headers.get("retry-after", "")
                     hint = f" Retry after {retry} seconds." if re.fullmatch("[0-9]{1,8}", retry) else ""
@@ -133,6 +159,12 @@ def _public_snapshot(request, previous, deadline):
                         meta[key.replace("-", "_")] = value
     except httpx.HTTPError:
         raise ValueError("Public snapshot unavailable. Keep the previous cursor.") from None
+    if kind:
+        records, window = releases(url, json.loads(raw, object_pairs_hook=_unique))
+        if window:
+            meta["anchor"] = digest(window[0])
+            stats["_window"] = window
+        return (scope, records), meta, {"http_status": 200, "bytes": len(raw), **stats}
     identity, records = _decode(raw, url)
     if identity != scope:
         raise ValueError("Unexpected snapshot scope")
@@ -162,21 +194,31 @@ def stream(request):
                     line["next_cursor"] = result["next_cursor"]
                 print(json.dumps(line, ensure_ascii=False), flush=True)
         request["cursor"] = result["next_cursor"]
+        period = max(period, result.get("min_interval_seconds", 0))
         if time.monotonic() + period >= deadline:
             break
         time.sleep(period)
 
 
-def _changes(records, state, previous):
+def _changes(records, state, previous, window):
     scope = state["scope"]
     events = []
     if previous is not None:
         if previous.get("scope") != scope:
             raise ValueError("Checkpoint unavailable or source scope changed. Verify the source before restarting.")
         old = previous["rows"]
-        if old.keys() - state["rows"].keys():
+        if window:
+            # A rolling event feed is not a complete inventory. Only consume
+            # newer entries when the last acknowledged boundary is still visible.
+            ids = [digest(key) for key in window]
+            if previous.get("anchor") not in ids:
+                raise ValueError("GitHub event gap. Reconcile missed publications before restarting.")
+            keys = [key for key in reversed(window[:ids.index(previous["anchor"])]) if key in records]
+        elif old.keys() - state["rows"].keys():
             raise ValueError("Missing records. Check completeness before advancing the cursor.")
-        for key in sorted(records):
+        else:
+            keys = sorted(records)
+        for key in keys:
             prior = old.get(digest(key))
             current = state["rows"][digest(key)]
             if current == prior:
@@ -200,6 +242,12 @@ def watch(request, *, deadline=None):
     allowed = {"url", "scope"} if remote else {"path"}
     if set(request) - allowed - {"cursor", "cursors"}:
         raise ValueError("Choose one local export or one public HTTPS snapshot")
+    kind = source_kind(request.get("url"))
+    if kind:
+        if request.get("scope", kind) != kind:
+            raise ValueError("Unexpected publication scope")
+        request = {**request, "scope": kind}
+    window = None
     batch = "cursors" in request
     tokens = request.get("cursors", [request["cursor"]] if "cursor" in request else [])
     if batch and (deadline is not None or "cursor" in request or not isinstance(tokens, list)
@@ -235,6 +283,7 @@ def watch(request, *, deadline=None):
         if any(prior["scope"] != expected for prior in checkpoints.values()):
             raise ValueError("Source scope changed. Keep the previous cursor.")
         checked, validators, stats = _public_snapshot(request, previous, deadline or time.monotonic() + 15)
+        window = stats.pop("_window", None)
         info = {"source": "public_snapshot", **stats, "checked_at": int(time.time())}
         if not checked:
             output = {"subscriptions": [{"events": []} for _ in tokens]} if batch else {"events": []}
@@ -251,10 +300,10 @@ def watch(request, *, deadline=None):
     }}
     next_cursor = digest(state)
     if batch:
-        changes = {key: _changes(records, state, prior) for key, prior in checkpoints.items()}
+        changes = {key: _changes(records, state, prior, window) for key, prior in checkpoints.items()}
         output = {"subscriptions": [{"events": changes[key]} for key in tokens]}
     else:
-        output = {"events": _changes(records, state, previous)}
+        output = {"events": _changes(records, state, previous, window)}
     if len(json.dumps(output, ensure_ascii=False)) > 100_000:
         raise ValueError("Too many changes for a single response. Compare smaller scoped exports.")
     if deadline is not None and time.monotonic() >= deadline:
