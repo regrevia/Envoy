@@ -49,7 +49,7 @@ def capability_catalog() -> dict:
             "watch --once": {"schema": "envoy.snapshot/1", "network": False, "continuous": False},
         },
         "snapshot_updates": {"commands": ["watch --once", "watch --jsonl"], "bounded": True,
-                             "sources": ["local_snapshot", "public_https_snapshot"], "push": False},
+                             "max_cursors_per_check": 8, "sources": ["local_snapshot", "public_https_snapshot"], "push": False},
         "credential_access": "isolated_envoy_browser_profile_only",
         "inputs": {
             "supported": [

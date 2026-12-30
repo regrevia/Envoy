@@ -300,3 +300,8 @@ authorized `scope`. Optional `from` and `until` bound start times, end exclusive
 Select a `session_id` before requesting channel visits or aligning an offset-aware
 `recording_start`. HTML table samples are limited to exported rows. An accessible
 dashboard URL does not prove the account identity. Stop on `account_unverified`.
+
+When multiple subscribers follow the same export, `watch --once` accepts
+`cursors` (1–8 existing tokens) instead of `cursor`. Read `subscriptions`
+in input order. Each subscriber saves the shared next cursor only after
+processing its own events. Never merge different scopes.

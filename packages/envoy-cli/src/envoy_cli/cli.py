@@ -88,7 +88,7 @@ def _parser() -> argparse.ArgumentParser:
     modes = watch.add_mutually_exclusive_group(required=True)
     modes.add_argument("--jsonl", action="store_true", help="emit bounded snapshot changes until the budget expires")
     modes.add_argument("--once", action="store_true", help="check once, without a background service")
-    watch.add_argument("--request-json", required=True, help="snapshot path and optional cursor as JSON file or '-'")
+    watch.add_argument("--request-json", required=True, help="snapshot path or URL with optional cursor (or cursors for --once) as JSON file or '-'")
 
     read = subparsers.add_parser("read", help="read a public link")
     read.add_argument("--request-json", required=True, help="read an envoy.read/1 request from this path or '-' for stdin")

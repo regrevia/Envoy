@@ -100,8 +100,6 @@ def _public_snapshot(request, previous, deadline):
             or any(ord(c) <= 32 for c in url) or not _is_public_http_url(url, {})):
         raise ValueError("Expected a public HTTPS snapshot URL without credentials, query or fragment")
     scope = digest([url, label, "envoy.snapshot/1"])
-    if previous and previous["scope"] != scope:
-        raise ValueError("Source scope changed. Keep the previous cursor.")
     conditional = http_cache.validators(previous)
     headers = {"Accept": "application/json", "Accept-Encoding": "identity", **conditional}
     remaining = deadline - time.monotonic()
@@ -169,41 +167,10 @@ def stream(request):
         time.sleep(period)
 
 
-def watch(request, *, deadline=None):
-    remote = "url" in request
-    if set(request) - ({"url", "scope", "cursor"} if remote else {"path", "cursor"}):
-        raise ValueError("Choose one local export or one public HTTPS snapshot")
-    cursor = request.get("cursor")
-    if "cursor" in request and (not isinstance(cursor, str) or not re.fullmatch("[0-9a-f]{64}", cursor)):
-        raise ValueError("Invalid cursor. Omit cursor only to establish a new baseline.")
-    root = cache_dir("watch-cursors")
-
-    def checkpoint(token):
-        return root / f"watch-{token}.json"
-
-    previous = collections._read(checkpoint(cursor)) if cursor else None
-    if cursor and (not previous or digest(previous) != cursor):
-        raise ValueError("Checkpoint unavailable. Verify the source before restarting.")
-    validators = {}
-    info = {"source": "local_snapshot"}
-    if remote:
-        checked, validators, stats = _public_snapshot(request, previous, deadline or time.monotonic() + 15)
-        info = {"source": "public_snapshot", **stats, "checked_at": int(time.time())}
-        if not checked:
-            return {"result": "ready", "baseline": False, "count": len(previous["rows"]),
-                    "next_cursor": cursor, "events": [], **info}
-        scope, records = checked
-    else:
-        scope, records = snapshot(local_file(request.get("path")))
-
-    # Persist hashes and public HTTP validators only, never the export itself.
-    state = {**validators, "scope": scope, "rows": {
-        digest(key): {digest(name): digest(value) for name, value in fields.items()}
-        for key, fields in records.items()
-    }}
-    next_cursor = digest(state)
+def _changes(records, state, previous):
+    scope = state["scope"]
     events = []
-    if cursor is not None:
+    if previous is not None:
         if previous.get("scope") != scope:
             raise ValueError("Checkpoint unavailable or source scope changed. Verify the source before restarting.")
         old = previous["rows"]
@@ -225,11 +192,74 @@ def watch(request, *, deadline=None):
                 "evidence": {"record_id": key, "revision": digest(current),
                              "previous_revision": digest(prior) if prior else None},
             })
-    if len(json.dumps(events, ensure_ascii=False)) > 100_000:
+    return events
+
+
+def watch(request, *, deadline=None):
+    remote = "url" in request
+    allowed = {"url", "scope"} if remote else {"path"}
+    if set(request) - allowed - {"cursor", "cursors"}:
+        raise ValueError("Choose one local export or one public HTTPS snapshot")
+    batch = "cursors" in request
+    tokens = request.get("cursors", [request["cursor"]] if "cursor" in request else [])
+    if batch and (deadline is not None or "cursor" in request or not isinstance(tokens, list)
+                  or not 1 <= len(tokens) <= 8):
+        raise ValueError("Use 1-8 cursors instead of cursor with watch --once")
+    if any(not isinstance(t, str) or not re.fullmatch("[0-9a-f]{64}", t) for t in tokens):
+        raise ValueError("Invalid cursor. Omit cursor only to establish a new baseline.")
+    root = cache_dir("watch-cursors")
+
+    def checkpoint(token):
+        return root / f"watch-{token}.json"
+
+    checkpoints = {}
+    total_bytes = 0
+    for token in dict.fromkeys(tokens):
+        if batch:
+            total_bytes += checkpoint(token).stat().st_size
+            if total_bytes > 32 * 1024 * 1024:
+                raise ValueError("Combined checkpoints exceed 32 MiB. Check separately.")
+        prior = collections._read(checkpoint(token))
+        if not prior or digest(prior) != token:
+            raise ValueError("Checkpoint unavailable. Verify the source before restarting.")
+        checkpoints[token] = prior
+    if len({prior["scope"] for prior in checkpoints.values()}) > 1:
+        raise ValueError("All subscriptions must use the same scope")
+    # A 304 can only answer every subscriber if they share one baseline.
+    cursor = tokens[0] if len(checkpoints) == 1 else None
+    previous = checkpoints.get(cursor)
+    validators = {}
+    info = {"source": "local_snapshot"}
+    if remote:
+        expected = digest([request["url"], request.get("scope"), "envoy.snapshot/1"])
+        if any(prior["scope"] != expected for prior in checkpoints.values()):
+            raise ValueError("Source scope changed. Keep the previous cursor.")
+        checked, validators, stats = _public_snapshot(request, previous, deadline or time.monotonic() + 15)
+        info = {"source": "public_snapshot", **stats, "checked_at": int(time.time())}
+        if not checked:
+            output = {"subscriptions": [{"events": []} for _ in tokens]} if batch else {"events": []}
+            return {"result": "ready", "baseline": False, "count": len(previous["rows"]),
+                    "next_cursor": cursor, **output, **info}
+        scope, records = checked
+    else:
+        scope, records = snapshot(local_file(request.get("path")))
+
+    # Persist hashes and public HTTP validators only, never the export itself.
+    state = {**validators, "scope": scope, "rows": {
+        digest(key): {digest(name): digest(value) for name, value in fields.items()}
+        for key, fields in records.items()
+    }}
+    next_cursor = digest(state)
+    if batch:
+        changes = {key: _changes(records, state, prior) for key, prior in checkpoints.items()}
+        output = {"subscriptions": [{"events": changes[key]} for key in tokens]}
+    else:
+        output = {"events": _changes(records, state, previous)}
+    if len(json.dumps(output, ensure_ascii=False)) > 100_000:
         raise ValueError("Too many changes for a single response. Compare smaller scoped exports.")
     if deadline is not None and time.monotonic() >= deadline:
         raise TimeoutError
-    if cursor != next_cursor:
+    if next_cursor not in checkpoints:
         collections._write(checkpoint(next_cursor), state)
-    return {"result": "ready", "baseline": cursor is None, "count": len(records),
-            "next_cursor": next_cursor, "events": events, **info}
+    return {"result": "ready", "baseline": not checkpoints, "count": len(records),
+            "next_cursor": next_cursor, **output, **info}

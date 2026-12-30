@@ -355,3 +355,37 @@ def test_dashboard_never_enters_generic_browser_capture(monkeypatch):
         request_id="dashboard", source={"url": "https://anchor.douyin.com/anchor/review"}))
     assert response.result == reader.ReadResult.BLOCKED and not response.blocks
     assert response.errors[0].details["support"] == "export_only"
+
+
+def test_two_subscriptions_share_one_http_read_without_losing_independent_diffs(tmp_path, monkeypatch):
+    import httpx
+    from envoy_cli import reader, local_watch
+
+    monkeypatch.setattr(local_watch, "cache_dir", lambda _: tmp_path)
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    source = {"url": "https://example.org/snapshot", "scope": "team"}
+    hits = []
+    def handle(request):
+        hits.append(request.headers.get("if-none-match"))
+        if len(hits) == 4:
+            return httpx.Response(304)
+        fields = {"a": int(len(hits) >= 2), "b": int(len(hits) >= 3)}
+        return httpx.Response(200, headers={"etag": f'"v{len(hits)}"'}, json={
+            "schema": "envoy.snapshot/1", "status": "ok", "scope": "team", "complete": True,
+            "count": 1, "records": [{"id": "row", "fields": fields}]})
+    client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handle), **kw))
+    first = watch(source)["next_cursor"]
+    second = watch(dict(source, cursor=first))["next_cursor"]
+    combined = watch(dict(source, cursors=[first, second]))
+    assert hits == [None, '"v1"', None]
+    assert [s["events"][0]["changes"] for s in combined["subscriptions"]] == [{"a": 1, "b": 1}, {"b": 1}]
+    current = combined["next_cursor"]
+    shared = watch(dict(source, cursors=[current, current]))
+    assert shared["bytes"] == 0 and shared["subscriptions"] == [{"events": []}, {"events": []}]
+    assert hits[-1] == '"v3"'
+    for bad in ({"cursors": []}, {"cursors": [first], "cursor": second}, {"cursors": [first]*9},
+                {"cursors": [first, second], "scope": "wrong"}):
+        with pytest.raises(ValueError):
+            watch({**source, **bad})
+    assert len(hits) == 4

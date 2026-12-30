@@ -2,6 +2,12 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.79 - 2026-12-30
+
+- 多个订阅可用 `watch --once` 共用一次本地读取或公开 HTTPS 请求，按各自游标计算差异。相同基线可共用 304 响应，来源范围不同则停止。[使用示例](https://github.com/regrevia/Envoy/blob/v0.1.79/docs/local-review.md)
+
+One bounded snapshot check can serve up to eight cursors from the same source. Each subscriber acknowledges its own changes independently.
+
 ## 0.1.78 - 2026-12-30
 
 - 抖音评论短链保留显式评论和回复编号。跳转冲突、父级不明或验证后目标不可见时停止，避免串帖。只想看讨论时，可用 `#comments` 读取当前可见片段。
