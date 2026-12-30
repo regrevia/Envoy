@@ -2,6 +2,13 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.75 - 2026-12-30
+
+- 验证受阻时，CLI 和 MCP 标明只暂停当前来源。宿主先询问用户，验证通过后续读原目标。
+- 核对评论原文时间标记，排除贴吧首楼正文，明确草稿边界。没有新增发送权限。
+- 支持[本地脱敏场次导出](docs/local-review.md)，显示分钟报表缺失指标、时钟误差和快照可用性。尚未连接直播后台。
+- 收录社区 Envoy Manager，限制归档删除时的源缓存清理范围。
+
 ## 0.1.74 - 2026-12-17
 
 ![两小时回放选段实测](https://raw.githubusercontent.com/regrevia/Envoy/v0.1.74/docs/demo/replay-plan.png)
