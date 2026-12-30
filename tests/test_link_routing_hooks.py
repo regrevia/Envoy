@@ -553,3 +553,14 @@ def test_context_groups_links_in_english_too():
     assert "Read these links with `envoy_read`" in supported
     assert "Do not call Envoy tools" in unsupported
     assert "native web fetch" in unsupported
+
+
+def test_review_and_unsupported_never_direct_a_host_to_the_desktop():
+    review = "https://anchor.douyin.com/anchor/review/?account_id=demo"
+    work = "https://www.douyin.com/note/123?comment_id=42"
+    for host in ("codex", "claude-code", "dsh"):
+        for language, guard in (("zh", "未经同意不得开窗或控制桌面"), ("en", "background-only native web fetch")):
+            single = build_prompt_context([review], host=host, language=language)
+            assert "export_only" in single and "envoy_read" not in single and "demo" not in single
+            mixed = build_prompt_context([review, work, "https://live.douyin.com/123"], host=host, language=language)
+            assert guard in mixed and work in mixed and "demo" not in mixed and "export_only" in mixed

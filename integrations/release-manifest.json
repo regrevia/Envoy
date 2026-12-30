@@ -1,7 +1,7 @@
 {
   "schema": "envoy.release-manifest/1",
-  "version": "0.1.81",
-  "min_runtime": "0.1.81",
+  "version": "0.1.82",
+  "min_runtime": "0.1.82",
   "protocols": {
     "read": "envoy.read/1",
     "observe": "envoy.observe/1"

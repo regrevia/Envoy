@@ -256,9 +256,15 @@ def _tool_phrase(host: HookHost, language: str = "zh") -> str:
 
 
 def _verdict_groups(urls: Iterable[str]) -> dict[str, list[str]]:
-    groups: dict[str, list[str]] = {"supported": [], "unsupported": [], "unknown": []}
+    from .platforms import is_creator_review
+
+    groups: dict[str, list[str]] = {"supported": [], "unsupported": [], "unknown": [], "review": []}
     for url in dict.fromkeys(urls):
-        groups[read_support_verdict(url)].append(url)
+        try:
+            review = is_creator_review(url)
+        except ValueError:
+            review = False
+        groups["review" if review else read_support_verdict(url)].append(url)
     return groups
 
 
@@ -329,6 +335,8 @@ def build_prompt_context(
     unknown = groups["unknown"]
     if language.lower().startswith("en"):
         parts = [HOOK_MARKER, "This turn contains public link(s):"]
+        if groups["review"]:
+            parts.append("Creator review is export_only. Ask the user to confirm the account and date range and provide an authorized anonymized export for envoy plan with creator_review. Do not open the dashboard automatically.")
         if supported:
             parts.append(
                 "Read these links with `envoy_read`:\n" + _link_block(supported)
@@ -341,8 +349,7 @@ def build_prompt_context(
             )
         if unsupported:
             parts.append(
-                "Do not call Envoy tools for these links; use the host's native web "
-                "fetch or a browser instead, or state that they cannot be read:\n"
+                "Do not call Envoy tools for these links. Use background-only native web fetch if available, otherwise report unavailable. Never open a window or control the desktop without consent:\n"
                 + _link_block(unsupported)
             )
         if unknown:
@@ -354,6 +361,8 @@ def build_prompt_context(
             parts.append("For challenge_required, cookies_required, auth_required or a gated partial result, use visible evidence if sufficient. Otherwise pause only that source. Ask whether to verify in the browser or use visible content only. Never switch fetchers or open a window without consent. Resume the same URL, scope and question only after verified status. Stop on cancellation or timeout.")
         return "\n\n".join(parts)
     parts = [HOOK_MARKER, "本轮用户消息包含公网链接："]
+    if groups["review"]:
+        parts.append("主播复盘仅支持本人确认账号和日期范围后的授权脱敏导出（export_only）。用 envoy plan 的 creator_review 读取本地导出。不要自动打开后台或读取账号页面。")
     if supported:
         parts.append("以下链接用 envoy_read 读：\n" + _link_block(supported))
         parts.append(
@@ -363,8 +372,7 @@ def build_prompt_context(
         )
     if unsupported:
         parts.append(
-            "以下链接不要调用 envoy 工具，直接用宿主原生抓取（web fetch / 浏览器）"
-            "或说明无法读取：\n" + _link_block(unsupported)
+            "以下链接不要调用 envoy 工具。仅在宿主支持后台网页抓取（web fetch）时使用，否则说明无法读取。未经同意不得开窗或控制桌面：\n" + _link_block(unsupported)
         )
     if unknown:
         parts.append(

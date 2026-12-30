@@ -2,6 +2,14 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.82 - 2026-12-31
+
+- 直接用抖音视频、图文或分享短链查看评论。按用户目标展开可见评论区，作品和讨论分开缓存。
+- Codex、Claude Code、DSH 遇到抖音主播复盘链接时提示本人核对账号和范围，使用授权脱敏导出。路由提示不复述后台链接参数。对不支持的链接只建议后台抓取，禁用默认桌面兜底。
+- 补充[抖音页面支持表](https://github.com/regrevia/Envoy/blob/v0.1.82/docs/link-support-matrix.md)，区分作品、可见评论和精确命中。
+
+Read visible Douyin comments directly from a work link with a discussion goal. Host hooks now route creator reviews to authorized local exports and limit unsupported links to background fetching.
+
 ## 0.1.81 - 2026-12-30
 
 - 同站完成新的登录交接后，旧验证结果和对应的恢复令牌失效，防止切换账号后误报已验证。

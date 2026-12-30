@@ -66,7 +66,7 @@ so a share URL keeps the verdict of its share family.
 `read_support_verdict(url)` 在 `classify_public_url()` 之上给出静态的三档判定，不联网、不解析短链，只回答「这一条现在交给 Envoy 值不值得」：
 
 - `supported`：本机已实测能读到正文/媒体，或 `docs/acceptance/platform-coverage-matrix-2026-10-21.md` 里有 accepted 记录。包括 B 站（含短链）、抖音视频/图文（含 `v.douyin.com` 短链）、微博博文与 `tv/show`、TikTok（本机网络不可达也算平台支持）、YouTube / `youtu.be`（有 bot wall 与有界范围的已知限制，判定仍是 supported）、快手、视频号、小宇宙、公众号文章、知乎、36kr、GitHub/gist、Wikipedia、MDN、arXiv，以及 PDF/音视频/RSS 直链。Hook 对这些链接写「以下链接用 envoy_read 读」。
-- `unsupported`：已确认匿名访问拿不到内容，调用 Envoy 只是白跑一次。当前是 Instagram 单条（`/p/`、`/reel/`、`/tv/`）、`x.com` / `twitter.com` 的个人页与列表页（单条 `/<user>/status/<id>` 走 oEmbed，属 `supported`）、LinkedIn、抖音直播（`live.douyin.com`、`/live/`）、Telegram 私有频道（`t.me/+…`、`/joinchat/`、`/c/`）、公众号主页 `mp.weixin.qq.com/`。Hook 对这些写「不要调用 envoy 工具」，让模型直接用宿主原生抓取或明说读不到。判定只收有实测或矩阵结论支撑的站点；只是本机网络超时（如 Pinterest、Amazon）不算 unsupported，保持 `unknown`。
+- `unsupported`：已确认匿名访问拿不到内容，调用 Envoy 只是白跑一次。当前是 Instagram 单条（`/p/`、`/reel/`、`/tv/`）、`x.com` / `twitter.com` 的个人页与列表页（单条 `/<user>/status/<id>` 走 oEmbed，属 `supported`）、LinkedIn、抖音直播（`live.douyin.com`、`/live/`）、Telegram 私有频道（`t.me/+…`、`/joinchat/`、`/c/`）、公众号主页 `mp.weixin.qq.com/`。Hook 对这些写「不要调用 envoy 工具」，仅允许后台网页抓取，不支持时说明无法读取。判定只收有实测或矩阵结论支撑的站点；只是本机网络超时（如 Pinterest、Amazon）不算 unsupported，保持 `unknown`。
 - `unknown`：其余全部，含 Vimeo 非单条路径、Dailymotion、Instagram 个人主页、小红书（含 `xhslink`）以及未收录站点。Hook 维持原文案：先试 `envoy_read`，失败再回退原生抓取。
 
 降级顺序固定：`unsupported` 直接走宿主原生；`unknown` 先 Envoy 后原生；`supported` 先 Envoy。需要登录或验证且目标内容缺失时，仅暂停该来源并询问本人是否接手，不自动切换抓取工具。同一轮里既有 supported 又有 unsupported 时，Hook 按档分组注入，不把两类混成一句话。
@@ -115,3 +115,17 @@ CI 的 `dsh-plugin` job 跑 `--check` 与 `node --test integrations/dsh/envoy-ds
 | 京东短链 | `https://www.jd.com/` | 读到首页正文 | 短链落地后按落地页分类 |
 
 风控页与「读到了空内容」是两件事：外壳有标题、有句子，长度判定不会拦它，所以判定必须落在措辞上，且必须发生在长度阈值之前。
+
+### 抖音页面的验收范围
+
+Hook 的 supported 只表示可以尝试读取。实际结论以本次读取的 coverage 和对应目标为准。
+
+| 入口 | 支持程度 | 可以核实的内容 |
+| --- | --- | --- |
+| 视频作品、图文作品 | 已实测，受当前访问条件限制 | 分别检查媒体和正文覆盖。短链落到作品不能证明读到评论 |
+| 作品链接加 #comments | 部分支持 | visible_subset 为可见子集，visible_excerpt 仅为讨论摘录。两者都不能代替指定评论 |
+| comment_id，或 comment_id 加 reply_id | 合成页面通过，真实专属分享待验证 | 只有 matched 可定位。回复必须同时核对父评。not_visible 不能推断删除，ambiguous 需补充原文或截图 |
+| 主页、合集 | 部分支持 | 只报告实际可见条目，不宣称遍历完整 |
+| 直播间 | 不支持匿名实时读取 | 不自动切到桌面操作 |
+| 已发布回放 | 按普通作品尝试 | 只报告本次实际取得的音视频、字幕和时段 |
+| 主播复盘后台 | 需授权，仅支持本地脱敏导出 | 本人核对账号和日期范围后使用 [creator_review](local-review.md)，不自动访问账号后台 |

@@ -267,12 +267,12 @@ Use direct detail links. These patterns have browser fixture coverage only.
 | Profile or collection | Discover visible works, then read selected items. |
 | Live or replay | No live capture. Read a published replay as a video if available. |
 
-For discussion summaries append `#comments` to a Douyin detail or short link.
+For discussion summaries use the original Douyin video, note or share URL with `goal="read comments"`. Envoy opens the visible discussion panel when available. Explicit `#comments` also works.
 An unnumbered `visible_excerpt` is only an excerpt of the discussion. Do not
 infer reply relationships, counts or identities from order. Never draft a
 reply to an unverified target. Keep explicit comment and reply IDs intact.
 
-With no locator, a work alone cannot identify a comment. Ask for the text or a screenshot. Never infer deletion from missing content.
+Only when a specific reply must be verified and lacks a locator, ask for its text or a screenshot. Never infer deletion from missing content.
 
 For Chinese ASR, the optional subtitle extra and a working OCR backend enable burned-in subtitle checks. Inspect burned_subtitle_crosscheck.diff for original and revised lines. An explicit OCR profile allows a video fetch for an audio-only download within the remaining budget.
 

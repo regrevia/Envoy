@@ -11765,6 +11765,8 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
         ):
             return _unverified_douyin_share(request)
     locator = comments.resolved_target(request.source.url, source_url)
+    if locator is None and request.goal:
+        locator = comments.target(comments.discussion_url(source_url, request.goal))
     if locator is not None:
         return comments.read_comment(request, locator, dns_cache)
     source_path = urlparse(source_url).path.lower()

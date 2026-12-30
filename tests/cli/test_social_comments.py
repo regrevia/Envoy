@@ -125,3 +125,24 @@ def test_tieba_sample_excludes_first_floor_and_caps_visible_rows(chromium):
     rows = comments.visible_comments(page, url)
     assert [row["id"] for row in rows] == [str(n) for n in range(2, 52)]
     page.close()
+
+
+def test_douyin_opens_one_visible_panel_and_waits_for_public_items(chromium):
+    url = "https://www.douyin.com/video/123"
+    page = chromium.new_page()
+    try:
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="""
+        <div hidden data-e2e="comment-list"><div data-e2e="comment-item">hidden</div></div>
+        <button data-e2e="feed-comment-icon" onclick="panel.hidden=!panel.hidden;
+          setTimeout(()=>panel.innerHTML='<div data-e2e=comment-item>visible</div>',150)">open</button>
+        <div id="panel" data-e2e="comment-list" hidden></div>
+        <div data-e2e="comment-item">unrelated</div>"""))
+        page.goto(url)
+        locator = comments.target(url + "#comments")
+        comments.open_discussion(page, locator)
+        comments.open_discussion(page, locator)
+        assert comments.visible_comments(page, locator["url"]) == (
+            {"work": "123", "text": "visible", "excerpt": True, "truncated": False},)
+        assert not comments.visible_comments(page, url + "?comment_id=123")
+    finally:
+        page.close()

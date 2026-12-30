@@ -1671,12 +1671,18 @@ def read_page(
                             egress_url = landed_url
                             egress_kind = _page_category(landed_url)
                         continue
-                    from .comments import discussion_excerpt, target
+                    from .comments import discussion_excerpt, open_discussion, target
 
                     locator = target(source_url)
-                    # A second scrolling pass can unmount the visible discussion.
-                    if (locator and locator["platform"] == "douyin" and "comment_id" not in locator
-                            and discussion_excerpt(text)):
+                    if locator and locator["platform"] == "douyin":
+                        if not discussion_excerpt(text):
+                            open_discussion(page, locator)
+                            title, text, challenge = _page_state(page)
+                            if challenge or _looks_like_login_route(page.url):
+                                raise BrowserChallengeRequired("Comment access requires verification",
+                                                               failure_kind="login_required")
+                            if _egress_blocked(title, text):
+                                raise BrowserReadError("Comment access restricted", failure_kind="source_blocked")
                         return _capture(page, source_url, observed=(title, text))
                     return _capture(
                         page,
@@ -1693,6 +1699,8 @@ def read_page(
             except BrowserRegionUnavailable:
                 raise
             except (BrowserReadError, TimeoutError) as exc:
+                if getattr(exc, "failure_kind", None) in {"login_required", "source_blocked"}:
+                    raise
                 last_error = exc
             finally:
                 context.close()

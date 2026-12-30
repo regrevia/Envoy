@@ -221,7 +221,7 @@ READ_SCHEMA = {
         },
         "goal": {
             "type": "string",
-            "description": "What the user needs from this source; scopes what is returned.",
+            "description": "What the user needs. For Douyin discussions, pass the original work or share URL and goal=read comments.",
         },
         "request_id": REQUEST_ID_PROPERTY,
         **_READ_SCOPE_PROPERTIES,
@@ -603,10 +603,9 @@ TOOLS = [
             "Envoy returns "
             "evidence and coverage gaps, not job-location or company-match conclusions. "
             "An envoy_read needs_host response is a handoff, not a terminal state. "
-            "A blocked or empty envoy_read describes this reader, not the source: "
-            "the same page may be perfectly readable by your own plain fetch, so "
-            "take it there and answer from that body or page tree instead of "
-            "reporting it unavailable. The rendered answer is capped near 12,000 "
+            "Respect host_policy. Pause on access gates. For other failures use background-only "
+            "fetch where permitted. Never open windows or control the desktop without consent. "
+            "The rendered answer is capped near 12,000 "
             "characters by default; budget.max_response_chars lowers it, and the "
             "rest stays reachable through coverage.next_offset and envoy_expand. "
             "For inspect_visual, inspect every "
@@ -2193,8 +2192,10 @@ _VISUAL_BLOCK_KINDS = frozenset({
 _IMAGE_INPUT_RANK = {"none": 0, "uri": 1, "local_file": 2}
 
 
-def _retained_key(url: str) -> str:
-    parsed = urlparse(str(url or "").strip())
+def _retained_key(url: str, goal: str = "") -> str:
+    from .comments import discussion_url
+
+    parsed = urlparse(discussion_url(str(url or "").strip(), goal))
     if not parsed.scheme or not parsed.netloc:
         return ""
     kept = [
@@ -2309,7 +2310,7 @@ def _remember_read(arguments: dict, payload: dict, compact: bool | None = None) 
     source = arguments.get("source")
     if not isinstance(source, dict):
         return
-    key = _retained_key(str(source.get("url") or ""))
+    key = _retained_key(str(source.get("url") or ""), arguments.get("goal", ""))
     if not key or payload.get("result") not in _RETAINABLE_RESULTS:
         return
     if not payload.get("material_id"):
@@ -2343,7 +2344,7 @@ def _retained_read(arguments: dict) -> dict | None:
     source = arguments.get("source")
     if not isinstance(source, dict):
         return None
-    return _RETAINED_READS.get(_retained_key(str(source.get("url") or "")))
+    return _RETAINED_READS.get(_retained_key(str(source.get("url") or ""), arguments.get("goal", "")))
 
 
 def _retained_candidate(arguments: dict, compact: bool | None = None) -> dict | None:

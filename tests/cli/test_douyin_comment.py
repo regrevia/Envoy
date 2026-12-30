@@ -142,3 +142,35 @@ def test_visible_section_is_not_a_verified_target(monkeypatch):
     assert result.result == reader.ReadResult.PARTIAL
     assert details["work_url"] == WORK and details["visible_count"] == 2
     assert details["draft_eligible"] is False and "target_id" not in details
+
+
+@pytest.mark.parametrize("url", [WORK, WORK.replace("/video/", "/note/"), "https://v.douyin.com/short/"])
+def test_work_link_with_discussion_goal_reads_only_the_thread(monkeypatch, url):
+    from envoy_cli import mcp
+
+    goal = "看看这个视频的评论区"
+    final = WORK if "v.douyin.com" in url else url
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    monkeypatch.setattr(reader, "_resolve_short_video_url", lambda *_: final)
+
+    def capture(request, selected, cache):
+        assert selected == final + "#comments"
+        return browser.BrowserPage(final, "", "推荐作品", "", comments=(
+            {"work": "123456789", "excerpt": True, "text": "观众意见"},
+        )), None
+
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", capture)
+    result = reader.read_public_page(reader.ReadRequest(source={"url": url}, goal=goal))
+    assert result.result == reader.ReadResult.PARTIAL
+    assert result.blocks[-1].content.text == "观众意见"
+    assert result.coverage.modalities["text"].details["comment_status"] == "visible_excerpt"
+    assert mcp._retained_key(url, goal) == mcp._retained_key(url + "#comments")
+    assert mcp._retained_key(url, goal) != mcp._retained_key(url)
+    assert mcp._retained_key(url, "read comments") == mcp._retained_key(url, goal)
+
+
+@pytest.mark.parametrize("goal", ["总结视频", "不要看评论区", "帮我写一条评论", "skip comments", "write comments"])
+def test_discussion_requires_intent(goal):
+    assert reader.comments.discussion_url(WORK, goal) == WORK
+    exact = WORK + "?comment_id=123"
+    assert reader.comments.discussion_url(exact, "看评论") == exact

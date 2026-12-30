@@ -184,3 +184,16 @@ test('login walls pause supported and unknown sources before any fallback', () =
     }
   }
 })
+
+test('creator review and unsupported links never invite desktop fallback', () => {
+  const review = 'https://anchor.douyin.com/anchor/review/?account_id=demo'
+  const work = 'https://www.douyin.com/note/123?comment_id=42'
+  for (const [language, guard] of [['zh', '未经同意不得开窗或控制桌面'], ['en', 'background-only native web fetch']]) {
+    const single = buildRoutingText([review], language)
+    assert.match(single, /export_only/)
+    assert.doesNotMatch(single, /envoy_read|demo/)
+    const mixed = buildRoutingText([review, work, 'https://live.douyin.com/123'], language)
+    assert.ok(mixed.includes(guard) && mixed.includes(work) && mixed.includes('export_only'))
+    assert.doesNotMatch(mixed, /demo/)
+  }
+})

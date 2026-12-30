@@ -85,6 +85,44 @@ def resolved_target(original_url, final_url):
     return final if original == final else {}
 
 
+def discussion_url(url, goal):
+    """Route a discussion request, never an instruction to write a comment."""
+    page = urlparse(url)
+    if not isinstance(goal, str) or not goal or page.hostname not in _DOUYIN | {"v.douyin.com"}:
+        return url
+    if page.hostname in _DOUYIN and not re.fullmatch(r"/(?:video|note)/[0-9]+/?", page.path):
+        return url
+    if target(url) is not None:
+        return url
+    if re.search(r"(?:不要|不用|别|无需|忽略|跳过|不看|排除|写|发布一条|发一条|拟|撰写|生成).{0,8}评论|"
+                 r"\b(?:skip|ignore|without|exclude|write|post|no)\b.{0,20}\bcomments?\b", goal, re.I):
+        return url
+    if re.search(r"评论区|热评|高赞评论|(?:看|读|提取|整理|分析|汇总|总结|收集|获取|查).{0,16}评论|"
+                 r"^评论$|\bcomments\b|\bcomment section\b", goal.strip(), re.I):
+        return page._replace(fragment="comments").geturl()
+    return url
+
+
+def open_discussion(page, locator):
+    """Open only the one visible discussion toggle on the requested public work."""
+    if not same_work(page.url, locator):
+        return
+    try:
+        panel = '[data-e2e="comment-list"]:visible'
+        if not page.locator(panel).count():
+            toggle = page.locator('[data-e2e="feed-comment-icon"]:visible')
+            if toggle.count() != 1 or not same_work(page.url, locator):
+                return
+            work = toggle.evaluate("el => el.closest('[data-aweme-id]')?.dataset.awemeId")
+            if work and work != locator["work_id"]:
+                return
+            toggle.click(timeout=1200)
+        page.locator(panel + ' [data-e2e="comment-item"]:visible').first.wait_for(timeout=2500)
+    except Exception:
+        # A missing or stale control is not evidence that there are no comments.
+        return
+
+
 def same_work(url, locator):
     landed = urlparse(url)
     source = urlparse(locator["url"])
@@ -148,6 +186,19 @@ def visible_comments(page, url):
                 if (!ids.length && !text) continue;
                 rows.push({id, work, parent, text:text.slice(0,4096), truncated:text.length > 4096});
                 if (rows.length >= (ids.length ? 3 : 50)) break;
+            }
+            if (!rows.length && !ids.length && target.platform === 'douyin') {
+                const panels = [...document.querySelectorAll('[data-e2e="comment-list"]')].filter(visible);
+                if (panels.length !== 1) return [];
+                const item = '[data-e2e="comment-item"]';
+                for (const el of panels[0].querySelectorAll(item)) {
+                    const work = el.closest('[data-aweme-id]')?.dataset.awemeId;
+                    if ((work && work !== target.work_id) || el.parentElement.closest(item) || !visible(el)) continue;
+                    const text = el.innerText.trim();
+                    if (text) rows.push({work:target.work_id, excerpt:true, text:text.slice(0,4096),
+                                        truncated:text.length > 4096});
+                    if (rows.length === 50) break;
+                }
             }
             return rows;
         }""", locator)
@@ -226,6 +277,10 @@ def read_comment(request, locator, dns_cache):
         seen = set()
         for row in page.comments:
             if row.get("work") != locator["work_id"] or not row.get("text"):
+                continue
+            if row.get("excerpt") and platform == "douyin":
+                excerpt = True
+                lines.append(row["text"])
                 continue
             label = row["id"]
             if label in seen:

@@ -507,10 +507,18 @@ function unknownPolicyZh() {
  */
 export function buildRoutingText(urls, language = 'zh') {
   const groups = { supported: [], unsupported: [], unknown: [] }
-  for (const url of new Set(urls)) groups[readSupportVerdict(url)].push(url)
+  let review = false
+  for (const url of new Set(urls)) {
+    if (/^https?:\/\/anchor\.douyin\.com(?::\d+)?\/anchor\/review\/*(?:[?#;]|$)/i.test(url)) {
+      review = true
+      continue
+    }
+    groups[readSupportVerdict(url)].push(url)
+  }
   const parts = []
   if (String(language).toLowerCase().startsWith('en')) {
     parts.push(LINK_ROUTING_MARKER, 'This turn contains public link(s):')
+    if (review) parts.push('Creator review is export_only. Ask the user to confirm the account and date range and provide an authorized anonymized export for envoy plan with creator_review. Do not open the dashboard automatically.')
     if (groups.supported.length > 0) {
       parts.push(
         'Read these links with `mcp__envoy__envoy_read`:\n' +
@@ -522,7 +530,7 @@ export function buildRoutingText(urls, language = 'zh') {
     }
     if (groups.unsupported.length > 0) {
       parts.push(
-        "Do not call Envoy tools for these links; use the host's native web fetch or a browser instead, or state that they cannot be read:\n" +
+        "Do not call Envoy tools for these links. Use background-only native web fetch if available, otherwise report unavailable. Never open a window or control the desktop without consent:\n" +
           linkBlock(groups.unsupported),
       )
     }
@@ -537,6 +545,7 @@ export function buildRoutingText(urls, language = 'zh') {
     return parts.join('\n\n')
   }
   parts.push(LINK_ROUTING_MARKER, '本轮用户消息包含公网链接：')
+  if (review) parts.push('主播复盘仅支持本人确认账号和日期范围后的授权脱敏导出（export_only）。用 envoy plan 的 creator_review 读取本地导出。不要自动打开后台或读取账号页面。')
   if (groups.supported.length > 0) {
     parts.push('以下链接用 envoy_read 读：\n' + linkBlock(groups.supported))
     parts.push(
@@ -545,7 +554,7 @@ export function buildRoutingText(urls, language = 'zh') {
   }
   if (groups.unsupported.length > 0) {
     parts.push(
-      '以下链接不要调用 envoy 工具，直接用宿主原生抓取（web fetch / 浏览器）或说明无法读取：\n' +
+      '以下链接不要调用 envoy 工具。仅在宿主支持后台网页抓取（web fetch）时使用，否则说明无法读取。未经同意不得开窗或控制桌面：\n' +
         linkBlock(groups.unsupported),
     )
   }
