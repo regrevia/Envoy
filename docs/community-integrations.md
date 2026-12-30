@@ -1,27 +1,17 @@
 # 社区集成 / Community integrations
 
-这些项目由社区维护，属于 Envoy 的外部集成。它们不会随 Envoy 安装包发布，也不会自动获得 Envoy 的登录态、缓存或本地文件权限。使用前请单独阅读项目源码、许可证和隐私说明。
+## Envoy Manager
 
-## envoy-manager
+[Envoy Manager](../integrations/dsh/envoy-manager/README.md) 是由 [skarn-sec](https://github.com/skarn-sec/envoy-manager) 发起的 DeepSeek Harness 社区插件。Envoy 仓库收录了单独维护的版本，安装 `envoy-dsh` 不会安装 Manager。两者的版本和更新节奏可能不同。
 
-[skarn-sec/envoy-manager](https://github.com/skarn-sec/envoy-manager) 是一个 DeepSeek Harness 插件，提供 Envoy 材料归档、浏览、缓存统计，以及可选的抖音专用读取工具。
+**安装前请确认材料的保存范围。** Manager 默认在启动和打开管理页时同步本机 Envoy 缓存。关闭这两个开关后，成功的 `envoy_read` 工具调用仍会触发同步。同步会扫描缓存，可能归档其他任务的材料，包括文本和画面。原缓存过期后，归档副本仍会保留。若材料不应长期保存，请勿在能访问该缓存的环境中启用 Manager。
 
-- [项目说明](https://github.com/skarn-sec/envoy-manager#readme)
-- [安全说明](https://github.com/skarn-sec/envoy-manager/blob/main/docs/SECURITY.md)
-- [最新版本](https://github.com/skarn-sec/envoy-manager/releases)
-
-它目前不是 Envoy 官方发行包的一部分。抖音读取依赖外部 Edge、Python、转写、OCR 和 FFmpeg 环境。任何登录或 cookies 导入都应使用专用账号和专用浏览器配置，并按该项目自己的安全说明操作。
+本仓库版本删除归档时默认保留源缓存。抖音读取另需 Edge、Python、转写、OCR 和 FFmpeg 环境。请核对所安装版本的[安全说明](../integrations/dsh/envoy-manager/docs/SECURITY.md)和[上游发行记录](https://github.com/skarn-sec/envoy-manager/releases)。
 
 ## Community integrations
 
-Community projects are maintained outside Envoy. They are not bundled with Envoy and do not automatically receive Envoy credentials, cache files, or local data. Review each project's source, license, and privacy notes before installing it.
+[Envoy Manager](../integrations/dsh/envoy-manager/README.md) is a DeepSeek Harness community plugin started by [skarn-sec](https://github.com/skarn-sec/envoy-manager). This repository maintains a separate copy. Installing `envoy-dsh` does not install Manager.
 
-### envoy-manager
+**Check retention before enabling Manager.** By default it syncs the local Envoy cache at startup and when the dashboard opens. Successful `envoy_read` calls can trigger a sync even with both switches off. A sync scans the cache and can archive text and frames from other tasks. Copies persist after cache expiry. If long-term storage is inappropriate, keep Manager disabled wherever it can access that cache.
 
-[skarn-sec/envoy-manager](https://github.com/skarn-sec/envoy-manager) is a DeepSeek Harness plugin for archiving and browsing Envoy materials, inspecting cache usage, and optionally reading Douyin links with a dedicated workflow.
-
-- [Project](https://github.com/skarn-sec/envoy-manager#readme)
-- [Security notes](https://github.com/skarn-sec/envoy-manager/blob/main/docs/SECURITY.md)
-- [Releases](https://github.com/skarn-sec/envoy-manager/releases)
-
-It is not part of the official Envoy release bundle. Its Douyin workflow uses an external Edge, Python, transcription, OCR, and FFmpeg environment. Use a dedicated account and browser profile for any login or cookie import, following that project's security notes.
+The version here keeps source cache files by default when deleting archives. Douyin reading requires a separate Edge, Python, transcription, OCR and FFmpeg setup. Check the [security notes](../integrations/dsh/envoy-manager/docs/SECURITY.md) and [upstream releases](https://github.com/skarn-sec/envoy-manager/releases) for the version you install.

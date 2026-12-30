@@ -94,6 +94,25 @@ def _windows(duration, points, top_k, width, total):
     return selected
 
 
+def _usable_scan(scan, use_report):
+    if not scan:
+        return False
+    expires, duration, points = scan.get("expires_at"), scan.get("duration"), scan.get("points")
+    if (type(expires) not in (int, float) or not time.time() < expires < math.inf
+            or type(duration) not in (int, float) or not 0 < duration <= 86400
+            or not isinstance(points, list)):
+        return False
+    reason = scan.get("reason")
+    if use_report or reason == "no_audio":
+        return reason == ("report" if use_report else "no_audio") and not points
+    return reason in ("subtitle", "audio_rise_db") and all(
+        isinstance(point, list) and len(point) == 2
+        and type(point[0]) in (int, float) and 0 <= point[0] < duration
+        and type(point[1]) in (int, float) and 0 <= point[1] < math.inf
+        for point in points
+    )
+
+
 def plan(request):
     if "creator_review" in request:
         from .replay_metrics import review_sessions
@@ -140,7 +159,7 @@ def plan(request):
     use_report = "report" in request
     cache = cache_dir("replay-scans") / f"{digest(['scan-v1', revision, use_report])}.json"
     scan = collections._read(cache)
-    hit = bool(scan and scan.get("expires_at", 0) > time.time())
+    hit = _usable_scan(scan, use_report)
     if not hit:
         duration, reason, points = _scan(path, deadline, duration_only=use_report)
         scan = {"duration": duration, "reason": reason, "points": points, "expires_at": time.time() + 86400}

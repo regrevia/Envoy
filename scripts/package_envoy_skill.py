@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 
-SKILL_VERSION = "0.1.76"
+SKILL_VERSION = "0.1.77"
 REQUIRED_FILES = (
     "SKILL.md",
     "INSTALL.md",

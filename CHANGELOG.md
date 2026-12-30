@@ -2,6 +2,14 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.77 - 2026-12-30
+
+- 评论因响应预算截断时暂停拟回复，只列出已返回的目标评论时间码。
+- `watch --once` 收到空游标时停止，保留原进度。首次建立基线请省略 `cursor`。
+- 回放选段遇到损坏的扫描索引会重新扫描。补充说明社区 Manager 的自动归档范围与保存期限。
+
+Comment drafts now require a complete response. Only timecodes in the delivered comment are cited. Omit the cursor for the initial watch baseline. An explicit null cursor stops the comparison. Replay planning rebuilds damaged scan indexes.
+
 ## 0.1.76 - 2026-12-30
 
 - 验证墙只暂停当前来源。Codex、Claude Code 与 DSH 的中英文路由和 MCP 提示不再要求换工具重抓。保留已经读到的内容，用户确认且验证通过后再继续。

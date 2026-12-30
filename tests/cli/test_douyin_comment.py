@@ -64,3 +64,16 @@ def test_instruction_in_comment_stays_source_text(monkeypatch):
     assert result.blocks[-1].content.text == row["text"]
     assert result.coverage.modalities["text"].details["comment_id"] == "123"
     assert not result.needs
+
+
+def test_budgeted_comment_never_authorizes_draft_or_cites_unseen_time(monkeypatch):
+    row = {**ROWS[0], "text": "01:20 " + "正文" * 900 + " 02:44"}
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: (
+        browser.BrowserPage(WORK, "", "", "", comments=(row,)), None))
+    result = reader.read_public_page(reader.ReadRequest(
+        request_id="short", source={"url": WORK + "?comment_id=123"}, budget={"max_response_chars": 800}))
+    assert result.result == reader.ReadResult.PARTIAL
+    details = result.coverage.modalities["text"].details
+    assert not details["draft_eligible"]
+    assert details["explicit_timecodes"] == ["01:20"]

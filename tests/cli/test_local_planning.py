@@ -177,3 +177,28 @@ def test_review_is_explicit_scoped_and_distinguishes_missing(tmp_path):
     for status in ("challenge_required", "permission_denied", "unsupported"):
         export(path, [], status=status, complete=False)
         assert replay_plan.plan(request)["result"] == status
+
+
+def test_null_resume_token_does_not_acknowledge_unseen_changes(tmp_path, capsys):
+    path = tmp_path / "export.json"
+    export(path, [{"id": "a", "fields": {"comments": 10}}])
+    args = ["watch", "--once", "--request-json", "-"]
+    assert cli.main(args, stdin=json.dumps({"path": str(path), "cursor": None})) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["result"] == "blocked" and "next_cursor" not in result
+
+
+def test_damaged_scan_index_is_rebuilt(tmp_path, monkeypatch):
+    path = tmp_path / "replay.mp4"
+    path.write_bytes(b"offline replay")
+    monkeypatch.setattr(replay_plan, "cache_dir", lambda _: tmp_path)
+    monkeypatch.setattr(replay_plan, "_scan", lambda *_args, **_kw: (120, "audio_rise_db", [[60, 20]]))
+    request = {"path": str(path), "scan": True}
+    reference = replay_plan.plan(request)
+    cache = next(tmp_path.glob("*.json"))
+    for broken in ({"expires_at": "tomorrow"}, {"expires_at": 1e11},
+                   {"expires_at": 1e11, "duration": 120, "reason": "audio_rise_db", "points": [[999, 8]]}):
+        cache.write_text(json.dumps(broken), encoding="utf-8")
+        rebuilt = replay_plan.plan(request)
+        assert not rebuilt["scan_cache_hit"] and rebuilt["windows"] == reference["windows"]
+        assert replay_plan.plan(request)["scan_cache_hit"]

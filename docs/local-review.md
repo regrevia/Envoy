@@ -67,7 +67,7 @@
 echo '{"path":"minutes.json"}' | envoy watch --once --request-json -
 ```
 
-将返回的 `next_cursor` 在处理完结果后保存。把 m2 的评论数从 12 改成 18，保存文件，再运行以下命令并替换游标。
+首次建立基线时省略 `cursor`。续读时缺失游标应停止处理，显式传入 `null` 会返回 `blocked`。将返回的 `next_cursor` 在处理完结果后保存。把 m2 的评论数从 12 改成 18，保存文件，再运行以下命令并替换游标。
 
 ```sh
 echo '{"path":"minutes.json","cursor":"替换为上次的 next_cursor"}' | envoy watch --once --request-json -

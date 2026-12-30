@@ -192,10 +192,14 @@ def read_comment(request, locator, dns_cache):
     if not section:
         # Only cite literal timestamps in the selected comment, never its parent.
         selected = lines[-1]
+        delivered = coverage.details["returned_chars"]
         coverage.details["explicit_timecodes"] = list(dict.fromkeys(
-            re.findall(r"(?<![0-9:])(?:[0-9]{1,2}:)?[0-5]?[0-9]:[0-5][0-9](?![0-9:])", selected)
+            match.group() for match in re.finditer(r"(?<![0-9:])(?:[0-9]{1,2}:)?[0-5]?[0-9]:[0-5][0-9](?![0-9:])", selected)
+            if match.end() <= delivered
         ))[:16]
-        coverage.details["draft_eligible"] = not any(row.get("truncated") for row in page.comments)
+        coverage.details["draft_eligible"] = result.result == r.ReadResult.READY and not any(
+            row.get("truncated") for row in page.comments
+        )
     if section:
         coverage.details.update(visible_count=len(lines), complete=False)
         coverage.unresolved.append("Visible comments only. Collapsed or unloaded replies may be missing.")

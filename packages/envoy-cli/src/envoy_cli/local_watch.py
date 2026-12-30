@@ -84,6 +84,8 @@ def watch(request):
         raise ValueError("watch accepts path and optional cursor")
     path = local_file(request.get("path"))
     cursor = request.get("cursor")
+    if "cursor" in request and (not isinstance(cursor, str) or not re.fullmatch("[0-9a-f]{64}", cursor)):
+        raise ValueError("Invalid cursor. Omit cursor only to establish a new baseline.")
     scope, records = snapshot(path)
     root = cache_dir("watch-cursors")
 
@@ -98,8 +100,6 @@ def watch(request):
     next_cursor = digest(state)
     events = []
     if cursor is not None:
-        if not isinstance(cursor, str) or not re.fullmatch("[0-9a-f]{64}", cursor):
-            raise ValueError("Invalid cursor")
         previous = collections._read(checkpoint(cursor))
         if not previous or digest(previous) != cursor or previous.get("scope") != scope:
             raise ValueError("Checkpoint unavailable or source scope changed. Verify the source before restarting.")
