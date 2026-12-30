@@ -281,6 +281,8 @@ def attach(payload: dict) -> dict | None:
             _text(first.get("message")),
         )
         payload["diagnosis"] = diagnosis.as_dict()
+        if diagnosis.kind == LOGIN_REQUIRED and payload.get("result") == "partial":
+            payload["diagnosis"]["summary"] = "Part of this source requires sign-in or verification."
         return payload["diagnosis"]
 
     if _text(payload.get("result")) != "partial":

@@ -32,3 +32,23 @@ def test_partial_authentication_pauses_only_this_source():
     public = {"result": "partial", "needs": [{"type": "inspect_image"}]}
     diagnosis.attach(public)
     assert "host_policy" not in public
+
+
+def test_auth_wall_never_suggests_a_second_fetcher():
+    from envoy_cli.hooks import build_prompt_context
+    for url in ["https://example.com/article", "https://www.douyin.com/video/7300000000000000000"]:
+        for language in ["zh", "en"]:
+            text = build_prompt_context([url], host="codex", language=language)
+            assert "verified" in text and "challenge_required" in text
+            assert "失败再用宿主" not in text and "then fall back" not in text
+    for code in ["challenge_required", "auth_required", "cookies_required"]:
+        text = _material_content_text({"result": "blocked", "errors": [{"code": code}]}, "envoy_read")
+        assert "own plain fetch" not in text and "visible material" in text
+
+
+def test_partial_login_does_not_discard_or_deny_returned_evidence():
+    from envoy_cli import diagnosis
+    payload = {"result": "partial", "errors": [{"code": "auth_required"}],
+               "blocks": [{"kind": "text", "content": {"text": "visible excerpt"}}]}
+    assert "nothing" not in diagnosis.attach(payload)["summary"]
+    assert "visible excerpt" in _material_content_text(payload, "envoy_read")

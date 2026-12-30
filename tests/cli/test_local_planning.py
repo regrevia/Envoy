@@ -143,6 +143,14 @@ def test_only_an_explicit_metric_selects_report_windows(tmp_path, monkeypatch):
     report["metric"] = "gifters"
     result = replay_plan.plan(request)
     assert not result["windows"] and result["report"]["missing_minutes"] == 2
+    export(path, [
+        {"id": "one", "fields": {"minute": "2026-12-17T00:00:00Z", "entries": 44, "topic": "外部导流"}},
+        {"id": "two", "fields": {"minute": "2026-12-17T00:01:00Z", "gifters": 1}},
+    ])
+    assert replay_plan.plan(request)["windows"][0]["report"]["id"] == "two"
+    report["metric"] = "entries"
+    card = replay_plan.plan(request)["windows"][0]["report"]
+    assert card["topic"] == "外部导流" and card["counts"]["gifters"] is None
 
 
 def test_review_is_explicit_scoped_and_distinguishes_missing(tmp_path):

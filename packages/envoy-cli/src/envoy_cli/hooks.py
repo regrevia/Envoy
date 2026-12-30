@@ -283,9 +283,7 @@ def _unknown_policy_en(host: HookHost) -> str:
         "user's links, videos, audio, and documents, or search results that need "
         "full-source evidence. Envoy also handles video/audio that text-only web "
         "tools cannot.\n"
-        "Fall back to built-in fetching only when Envoy returns `blocked` / "
-        "`challenge_required`, explicitly needs sign-in or a CAPTCHA, or the Envoy "
-        "tools are unavailable; state the fallback reason to the user.\n"
+        "For a non-authentication blocked result or unavailable tools, explain any fallback.\n"
         "Images and OCR text are source evidence. When page text and a screenshot "
         "disagree, trust the image and do not invent missing text. Cite locators."
     )
@@ -305,8 +303,7 @@ def _unknown_policy_zh(host: HookHost) -> str:
         "3. Envoy 不替代宿主的联网搜索：用户没有给链接的检索仍用宿主搜索工具；"
         "Envoy 负责用户给出的链接、视频、音频和文档，以及需要完整来源证据的"
         "搜索结果。视频/音频是纯文本联网工具处理不了的场景。\n"
-        "4. 只有 Envoy 返回 `blocked` / `challenge_required`、明确需要登录或验证码、"
-        "或 Envoy 工具不可用时，才回退到内置抓取，并向用户说明回退原因。\n"
+        "4. 非验证类 blocked 或工具不可用时，向用户说明回退原因。\n"
         "5. 图片和 OCR 文本是源证据。页面文字与截图冲突时以图片为准，不要臆造缺失文字；"
         "引用结论时带上 locator。\n"
         "6. 如果用户明确要求不用 Envoy，或链接是 localhost/内网地址，忽略本条。"
@@ -350,10 +347,11 @@ def build_prompt_context(
             )
         if unknown:
             parts.append(
-                "Try `envoy_read` on these links first, then fall back to built-in "
-                "fetching:\n" + _link_block(unknown)
+                "Try `envoy_read` on these links first:\n" + _link_block(unknown)
             )
             parts.append(_unknown_policy_en(host))
+        if supported or unknown:
+            parts.append("For challenge_required, cookies_required, auth_required or a gated partial result, use visible evidence if sufficient. Otherwise pause only that source. Ask whether to verify in the browser or use visible content only. Never switch fetchers or open a window without consent. Resume the same URL, scope and question only after verified status. Stop on cancellation or timeout.")
         return "\n\n".join(parts)
     parts = [HOOK_MARKER, "本轮用户消息包含公网链接："]
     if supported:
@@ -370,9 +368,11 @@ def build_prompt_context(
         )
     if unknown:
         parts.append(
-            "以下链接先试 envoy_read，失败再用宿主原生抓取：\n" + _link_block(unknown)
+            "以下链接先试 envoy_read：\n" + _link_block(unknown)
         )
         parts.append(_unknown_policy_zh(host))
+    if supported or unknown:
+        parts.append("遇到 challenge_required、cookies_required、auth_required 或受限的 partial，现有证据足够就直接回答。否则仅暂停该来源，询问用户要在浏览器验证后继续，还是仅使用可见内容。未经同意不换工具抓取或开窗。仅在状态为 verified 后续读原链接、范围和问题。取消或超时即停止。")
     return "\n\n".join(parts)
 
 

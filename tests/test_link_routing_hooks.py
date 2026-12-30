@@ -504,7 +504,7 @@ def test_context_routes_unsupported_links_to_native_fetch():
 
 def test_context_keeps_try_envoy_first_wording_for_unknown_links():
     context = build_prompt_context(["https://example.com/a"], host="codex")
-    assert "先试 envoy_read，失败再用宿主原生抓取" in context
+    assert "先试 envoy_read" in context
     assert "先调用 Envoy MCP 工具 `envoy_read`" in context
     assert "不要调用 envoy 工具" not in context
 

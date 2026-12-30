@@ -92,7 +92,7 @@ test('unsupported links route to native fetch without envoy', () => {
 
 test('unknown links keep the try-envoy-first policy', () => {
   const text = buildRoutingText(['https://example.com/a'], 'zh')
-  assert.match(text, /以下链接先试 envoy_read，失败再用宿主原生抓取：/)
+  assert.match(text, /以下链接先试 envoy_read：/)
   assert.ok(text.includes('mcp__envoy__envoy_read'))
   assert.ok(text.includes('以图片为准'))
   assert.ok(text.includes('mcp__envoy__envoy_expand'))
@@ -172,4 +172,15 @@ test('an unsupported verdict beats a supported one for the same URL', () => {
   const supportedAt = body.lastIndexOf('supported.hosts.includes(host)')
   assert.ok(unsupportedAt >= 0 && pathRulesAt > unsupportedAt)
   assert.ok(supportedAt > pathRulesAt)
+})
+
+test('login walls pause supported and unknown sources before any fallback', () => {
+  for (const lang of ['zh', 'en']) {
+    for (const url of ['https://example.com/article', 'https://www.douyin.com/video/7300000000000000000']) {
+      const text = buildRoutingText([url], lang)
+      assert.match(text, /verified/)
+      assert.match(text, /challenge_required/)
+      assert.doesNotMatch(text, /失败再用宿主|then fall back/)
+    }
+  }
 })

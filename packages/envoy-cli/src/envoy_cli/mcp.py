@@ -1700,11 +1700,13 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
         if resources:
             head += f" / {len(resources)} resources"
     lines = [head]
+    handoff = False
     if tool == "envoy_read" and result in {"partial", "blocked"}:
         action = _payload_needs_user_action(payload) or {}
         if (diagnosis.requires_handoff(payload)
                 or any(isinstance(o, dict) and o.get("kind") == "in_chat_sign_in"
                        for o in action.get("options") or [])):
+            handoff = True
             token = action.get("action_id")
             reference = f"action_id={token}" if token else "original URL"
             lines.append(
@@ -1778,7 +1780,7 @@ def _material_content_text(payload: dict, tool: str, request=None) -> str:
         refusal_picture = _page_screenshot_markdown(payload)
         if refusal_picture:
             lines.append(refusal_picture)
-        if tool == "envoy_read":
+        if tool == "envoy_read" and not handoff:
             lines.append(_READER_REFUSAL_FALLBACK)
         return "\n".join(_fit_content(lines, budget))
 
