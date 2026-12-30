@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -71,6 +72,45 @@ MIN_BOX_SCORE = 0.7
 
 _ENGINE = None
 
+_STATS_LOCK = threading.Lock()
+_OCR_STATS = None
+
+
+def _reset_ocr_stats():
+    global _OCR_STATS
+    with _STATS_LOCK:
+        _OCR_STATS = {
+            "frames": 0,
+            "full_calls": 0,
+            "retry_calls": 0,
+            "errors": 0,
+            "engine_calls": 0,
+            "frame_seconds": [],
+            "engine_seconds": [],
+        }
+
+
+def _stat_add(key, value=1):
+    with _STATS_LOCK:
+        if _OCR_STATS is not None:
+            _OCR_STATS[key] += value
+
+
+def _stat_append(key, value):
+    with _STATS_LOCK:
+        if _OCR_STATS is not None:
+            _OCR_STATS[key].append(round(float(value), 4))
+
+
+def _engine_timed(img):
+    """Run the OCR engine and record its wall time without changing the result."""
+    t0 = time.perf_counter()
+    try:
+        return _ENGINE(img)
+    finally:
+        _stat_add("engine_calls")
+        _stat_append("engine_seconds", time.perf_counter() - t0)
+
 
 def _init_engine():
     global _ENGINE
@@ -78,6 +118,13 @@ def _init_engine():
     # oversubscribes the CPU and everything gets slower. Pin it low.
     os.environ.setdefault("OMP_NUM_THREADS", "2")
     os.environ.setdefault("ORT_NUM_THREADS", "2")
+    cv_threads = os.environ.get("DOUYIN_OCR_CV_THREADS", "").strip()
+    if cv_threads:
+        try:
+            import cv2
+            cv2.setNumThreads(max(1, int(cv_threads)))
+        except (TypeError, ValueError):
+            pass
     from rapidocr_onnxruntime import RapidOCR
     _ENGINE = RapidOCR()
 
@@ -95,42 +142,50 @@ def _ocr_one(path):
     global _ENGINE
     if _ENGINE is None:
         _init_engine()
-
-    def collect(res, k=1.0):
-        boxes = []
-        for poly, txt, score in res or []:
-            txt = str(txt).strip()
-            if not txt or float(score) < MIN_BOX_SCORE:
-                continue
-            xs = [float(p[0]) / k for p in poly]
-            ys = [float(p[1]) / k for p in poly]
-            boxes.append({
-                "text": txt,
-                "score": float(score),
-                "x0": min(xs), "y0": min(ys),
-                "x1": max(xs), "y1": max(ys),
-            })
-        return boxes
-
+    frame_t0 = time.perf_counter()
     try:
-        res, _ = _ENGINE(path)
-    except Exception:
-        return []
-    boxes = collect(res)
-    if boxes:
-        return boxes
-    # Big glyphs in a short crop band can make the detector return nothing at
-    # full size (e.g. a 1080x220 crop). Half-size retry recovers those frames.
-    try:
-        import cv2
-        img = _read_image(path)
-        if img is None:
+        def collect(res, k=1.0):
+            boxes = []
+            for poly, txt, score in res or []:
+                txt = str(txt).strip()
+                if not txt or float(score) < MIN_BOX_SCORE:
+                    continue
+                xs = [float(p[0]) / k for p in poly]
+                ys = [float(p[1]) / k for p in poly]
+                boxes.append({
+                    "text": txt,
+                    "score": float(score),
+                    "x0": min(xs), "y0": min(ys),
+                    "x1": max(xs), "y1": max(ys),
+                })
+            return boxes
+
+        try:
+            _stat_add("full_calls")
+            res, _ = _engine_timed(path)
+        except Exception:
+            _stat_add("errors")
             return []
-        small = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
-        res, _ = _ENGINE(small)
-        return collect(res, k=0.5)
-    except Exception:
-        return []
+        boxes = collect(res)
+        if boxes:
+            return boxes
+        # Big glyphs in a short crop band can make the detector return nothing at
+        # full size (e.g. a 1080x220 crop). Half-size retry recovers those frames.
+        try:
+            import cv2
+            img = _read_image(path)
+            if img is None:
+                return []
+            small = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+            _stat_add("retry_calls")
+            res, _ = _engine_timed(small)
+            return collect(res, k=0.5)
+        except Exception:
+            _stat_add("errors")
+            return []
+    finally:
+        _stat_add("frames")
+        _stat_append("frame_seconds", time.perf_counter() - frame_t0)
 
 
 def _phash(path, size=16):
@@ -149,6 +204,64 @@ def _hamming(a, b):
     if a is None or b is None:
         return 999
     return sum(x != y for x, y in zip(a, b))
+
+
+MASK_HAMMING_MAX = 5
+
+
+def _gray_of(path):
+    import cv2
+    try:
+        img = _read_image(path)
+    except OSError:
+        return None
+    if img is None:
+        return None
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+def _mask_hash(path):
+    """Text-mask signature for subtitle-band dedup (an extra skip gate over pHash)."""
+    import cv2
+    gray = _gray_of(path)
+    if gray is None:
+        return None
+    blur = cv2.GaussianBlur(gray, (3, 3), 0)
+    mask = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                                 cv2.THRESH_BINARY, 15, -8)
+    small = cv2.resize(mask, (64, 16), interpolation=cv2.INTER_AREA)
+    return (small > 80).astype("uint8").flatten()
+
+
+def _blank_frame_features(path):
+    """Cheap visual features for the conservative blank-frame prefilter."""
+    import cv2
+    gray = _gray_of(path)
+    if gray is None:
+        return None
+    blur = cv2.GaussianBlur(gray, (3, 3), 0)
+    bw = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                               cv2.THRESH_BINARY, 15, -8)
+    _n, _labels, stats, _cent = cv2.connectedComponentsWithStats(bw, 8)
+    h, _w = gray.shape
+    tall = 0
+    for x, y, ww, hh, area in stats[1:]:
+        if area >= 15 and hh >= 10 and hh <= h * 0.4 and ww >= 3:
+            tall += 1
+    return {
+        "tall": tall,
+        "bw_ratio": round(float((bw > 0).mean()), 5),
+        "bright_ratio": round(float((gray > 200).mean()), 5),
+    }
+
+
+def _is_blank_frame(path):
+    """Conservative blank test calibrated on the 6-video eval set (zero misses)."""
+    f = _blank_frame_features(path)
+    if f is None:
+        return False, None
+    return (f["tall"] < 3 and f["bw_ratio"] < 0.02
+            and f["bright_ratio"] < 0.003), f
 
 
 _NORM_RE = re.compile(r"[^0-9A-Za-z\u4e00-\u9fff]")
@@ -416,7 +529,7 @@ def _probe_duration(video):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 
-def detect_subtitle_band(video, asr_segs, workdir):
+def detect_subtitle_band(video, asr_segs, workdir, timings=None, probe_workers=1):
     """Find the vertical band that holds the burned-in subtitles.
 
     Probe ~10 full frames, OCR each, and score text lines against what whisper
@@ -442,22 +555,53 @@ def detect_subtitle_band(video, asr_segs, workdir):
     times = sorted({round(dur * f, 1) for f in fractions})
     supported = []
     all_boxes = []
+    t_probe0 = time.perf_counter()
+    probe_frames = []
+    probe_workers = max(1, int(probe_workers or 1))
+
+    def _probe_one(t):
+        img_path = os.path.join(probe_dir, "probe_%08.2f.jpg" % t)
+        t_seek = time.perf_counter()
+        subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+                        "-ss", str(t), "-i", video, "-frames:v", "1",
+                        "-q:v", "3", img_path], check=False)
+        seek_s = time.perf_counter() - t_seek
+        if not os.path.exists(img_path):
+            return None
+        img = _read_image(img_path)
+        if img is None:
+            return None
+        img_h, img_w = img.shape[:2]
+        t_ocr = time.perf_counter()
+        try:
+            res, _ = _ENGINE(img)
+        except Exception:
+            return {"t": t, "seek_s": seek_s, "ocr_s": time.perf_counter() - t_ocr,
+                    "res": None, "error": True, "dims": (img_h, img_w)}
+        return {"t": t, "seek_s": seek_s, "ocr_s": time.perf_counter() - t_ocr,
+                "res": res, "error": False, "dims": (img_h, img_w)}
+
     try:
-        for t in times:
-            img_path = os.path.join(probe_dir, "probe_%08.2f.jpg" % t)
-            subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
-                            "-ss", str(t), "-i", video, "-frames:v", "1",
-                            "-q:v", "3", img_path], check=False)
-            if not os.path.exists(img_path):
+        if probe_workers > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(probe_workers, len(times))) as ex:
+                results = list(ex.map(_probe_one, times))
+        else:
+            results = [_probe_one(t) for t in times]
+        for r in results:
+            if not r:
                 continue
-            img = _read_image(img_path)
-            if img is None:
+            t = r["t"]
+            if r["error"]:
+                probe_frames.append({"t": t, "seek_s": round(r["seek_s"], 3),
+                                     "ocr_s": round(r["ocr_s"], 3),
+                                     "boxes": 0, "error": True})
                 continue
-            img_h, img_w = img.shape[:2]
-            try:
-                res, _ = _ENGINE(img)
-            except Exception:
-                continue
+            res = r["res"]
+            probe_frames.append({"t": t, "seek_s": round(r["seek_s"], 3),
+                                 "ocr_s": round(r["ocr_s"], 3),
+                                 "boxes": len(res or [])})
+            img_h, img_w = r["dims"]
             win = "".join(s["text"] for s in asr_segs
                           if s["start"] <= t + 2 and s["end"] >= t - 2)
             aw = _norm_text(win)
@@ -477,6 +621,14 @@ def detect_subtitle_band(video, asr_segs, workdir):
                     supported.append(b)
     finally:
         shutil.rmtree(probe_dir, ignore_errors=True)
+    if timings is not None:
+        timings["probe"] = {
+            "total_s": round(time.perf_counter() - t_probe0, 3),
+            "frame_count": len(probe_frames),
+            "seek_s": round(sum(f["seek_s"] for f in probe_frames), 3),
+            "ocr_s": round(sum(f["ocr_s"] for f in probe_frames), 3),
+            "frames": probe_frames,
+        }
     if len(supported) < 3:
         return None
     # Keep the search window shorter than subtitle-to-graphic spacing: a 0.20
@@ -590,16 +742,41 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--no-dedup", action="store_true")
+    pref_default = os.environ.get("DOUYIN_OCR_PREFILTER", "on").strip().lower()
+    if pref_default not in ("off", "shadow", "on"):
+        pref_default = "on"
+    mask_default = os.environ.get("DOUYIN_OCR_MASK_DEDUP", "1").strip().lower() not in (
+        "0", "false", "off", "no", "")
+    ap.add_argument("--prefilter", choices=("off", "shadow", "on"), default=pref_default,
+                    help="blank-frame prefilter: off, shadow (validate only) or on (default on)")
+    ap.add_argument("--mask-dedup", action=argparse.BooleanOptionalAction, default=mask_default,
+                    help="add text-mask similarity gate to pHash dedup (default on)")
+    probe_default = os.environ.get("DOUYIN_OCR_PROBE_WORKERS", "10").strip()
+    try:
+        probe_default = max(1, int(probe_default))
+    except ValueError:
+        probe_default = 10
+    ap.add_argument("--probe-workers", type=int, default=probe_default,
+                    help="parallel probe frames (default 10; 1 = serial)")
     ap.add_argument("--transcript", default=None,
                     help="ASR transcript.txt used to locate the subtitle band "
                          "(default: <outdir>/transcript.txt if present)")
     a = ap.parse_args()
 
     t_all = time.time()
+    t_perf0 = time.perf_counter()
+    timings = {
+        "video": os.path.basename(a.video),
+        "interval": a.interval,
+        "workers": a.workers,
+        "dedup": not a.no_dedup,
+        "limit": a.limit,
+    }
     frame_dir = os.path.join(a.outdir, "subs_frames")
 
     # Try to locate the subtitle band from the ASR transcript (yueying writes
     # <outdir>/transcript.txt before this step). Falls back to the fixed crop.
+    t0_perf = time.perf_counter()
     transcript = a.transcript or os.path.join(a.outdir, "transcript.txt")
     srt_path = os.path.splitext(transcript)[0] + ".srt"
     asr_segs = []
@@ -607,7 +784,15 @@ def main():
         asr_segs = parse_srt_segments(srt_path)
     if not asr_segs and os.path.exists(transcript):
         asr_segs = parse_transcript_segments(transcript)
-    band = detect_subtitle_band(a.video, asr_segs, a.outdir)
+    timings["transcript_parse_s"] = round(time.perf_counter() - t0_perf, 3)
+    timings["asr_segments"] = len(asr_segs)
+    t0_perf = time.perf_counter()
+    band = detect_subtitle_band(a.video, asr_segs, a.outdir, timings=timings,
+                                probe_workers=a.probe_workers)
+    timings["band_detect_s"] = round(time.perf_counter() - t0_perf, 3)
+    timings.setdefault("probe", {"total_s": 0.0, "frame_count": 0, "seek_s": 0.0,
+                                 "ocr_s": 0.0, "frames": []})
+    timings["band"] = {"y0": band[0], "y1": band[1]} if band else None
     if band:
         crop = make_crop(band)
         print("[1/4] subtitle band detected: y %.2f-%.2f (from ASR probe)" % band, flush=True)
@@ -615,24 +800,87 @@ def main():
         crop = CROP
         print("[1/4] subtitle band: fallback fixed crop %s" % crop, flush=True)
     print("[1/4] extracting frames  interval=%.1fs" % a.interval, flush=True)
+    t0_perf = time.perf_counter()
     frames = extract_frames(a.video, frame_dir, a.interval, a.limit, crop=crop)
+    timings["extract_s"] = round(time.perf_counter() - t0_perf, 3)
+    timings["frames_total"] = len(frames)
     print("      %d frames" % len(frames), flush=True)
 
     # ---- dedup: only OCR frames whose subtitle strip changed ----
     if a.no_dedup:
         todo = list(enumerate(frames))
+        timings["dedup_s"] = 0.0
+        timings["frames_todo"] = len(todo)
         print("[2/4] dedup skipped", flush=True)
     else:
         t0 = time.time()
+        t0_perf = time.perf_counter()
         hashes = [_phash(f) for f in frames]
+        timings["phash_s"] = round(time.perf_counter() - t0_perf, 3)
+        mask_hashes = None
+        timings["mask_hash_s"] = 0.0
+        if a.mask_dedup:
+            t_mask = time.perf_counter()
+            mask_hashes = [_mask_hash(f) for f in frames]
+            timings["mask_hash_s"] = round(time.perf_counter() - t_mask, 3)
         todo = []
         prev = None
+        prev_mask = None
+        mask_skips = 0
         for i, h in enumerate(hashes):
-            if prev is None or _hamming(h, prev) > 6:
+            h_diff = prev is None or _hamming(h, prev) > 6
+            mask_same = (mask_hashes is not None and prev_mask is not None
+                         and _hamming(mask_hashes[i], prev_mask) <= MASK_HAMMING_MAX)
+            if h_diff and not mask_same:
                 todo.append((i, frames[i]))
                 prev = h
+                if mask_hashes is not None:
+                    prev_mask = mask_hashes[i]
+            elif prev is not None and h_diff and mask_same:
+                mask_skips += 1
+        timings["dedup_s"] = round(time.perf_counter() - t0_perf, 3)
+        timings["frames_todo"] = len(todo)
+        timings["mask_dedup"] = bool(a.mask_dedup)
+        timings["mask_dedup_extra_skips"] = mask_skips
         print("[2/4] dedup: %d -> %d frames (%.1fs)" % (
             len(frames), len(todo), time.time() - t0), flush=True)
+
+    # ---- blank-frame prefilter: conservative visual gate before OCR ----
+    prefilter_candidates = []
+    prefilter_skipped = []
+    prefilled_boxes = {}
+    if a.prefilter != "off":
+        t0_pref = time.perf_counter()
+        before_n = len(todo)
+        kept_todo = []
+        for i, f in todo:
+            is_blank, _feat = _is_blank_frame(str(f))
+            if is_blank:
+                prefilter_candidates.append(i)
+                if a.prefilter == "on":
+                    prefilter_skipped.append(i)
+                    prefilled_boxes[i] = []
+                    continue
+            kept_todo.append((i, f))
+        timings["prefilter_s"] = round(time.perf_counter() - t0_pref, 3)
+        timings["prefilter_mode"] = a.prefilter
+        timings["prefilter_candidates"] = len(prefilter_candidates)
+        timings["prefilter_skipped"] = len(prefilter_skipped)
+        timings["prefilter_candidate_indices"] = (
+            prefilter_candidates if a.prefilter == "shadow" else [])
+        if a.prefilter == "on":
+            todo = kept_todo
+            print("      prefilter: %d -> %d OCR frames (skipped %d blank)" % (
+                before_n, len(todo), len(prefilter_skipped)), flush=True)
+        else:
+            print("      prefilter shadow: %d candidate blank frames (not skipped)" % (
+                len(prefilter_candidates)), flush=True)
+    else:
+        timings["prefilter_s"] = 0.0
+        timings["prefilter_mode"] = "off"
+        timings["prefilter_candidates"] = 0
+        timings["prefilter_skipped"] = 0
+    timings["ocr_frames_todo"] = len(todo)
 
     # ---- OCR: threads, not processes ----
     # onnxruntime releases the GIL during inference, so threads actually run in
@@ -640,6 +888,8 @@ def main():
     # the runtime and the fork/serialise overhead ate the gain.
     print("[3/4] OCR with %d threads" % a.workers, flush=True)
     t0 = time.time()
+    t0_perf = time.perf_counter()
+    _reset_ocr_stats()
     boxes_by_frame = {}
     from concurrent.futures import ThreadPoolExecutor
     _init_engine()
@@ -652,9 +902,35 @@ def main():
                 boxes_by_frame[i] = boxes
                 if len(boxes_by_frame) % 50 == 0:
                     print("      %d/%d  %.1fs" % (len(boxes_by_frame), len(todo), time.time() - t0), flush=True)
-    print("      OCR done in %.1fs (%.2fs/frame)" % (time.time() - t0, (time.time() - t0) / max(len(todo), 1)), flush=True)
+    ocr_dt = time.time() - t0
+    timings["ocr_wall_s"] = round(time.perf_counter() - t0_perf, 3)
+    print("      OCR done in %.1fs (%.2fs/frame)" % (ocr_dt, ocr_dt / max(len(todo), 1)), flush=True)
+    with _STATS_LOCK:
+        stats = {k: (list(v) if isinstance(v, list) else v)
+                 for k, v in (_OCR_STATS or {}).items()}
+    frame_secs = stats.get("frame_seconds", [])
+    engine_secs = stats.get("engine_seconds", [])
+    timings["ocr_frames_done"] = int(stats.get("frames", 0))
+    timings["ocr_full_calls"] = int(stats.get("full_calls", 0))
+    timings["ocr_retry_calls"] = int(stats.get("retry_calls", 0))
+    timings["ocr_engine_calls"] = int(stats.get("engine_calls", 0))
+    timings["ocr_errors"] = int(stats.get("errors", 0))
+    timings["ocr_frame_s_sum"] = round(sum(frame_secs), 3)
+    timings["ocr_frame_s_avg"] = round(sum(frame_secs) / len(frame_secs), 3) if frame_secs else 0.0
+    timings["ocr_frame_s_max"] = round(max(frame_secs), 3) if frame_secs else 0.0
+    timings["ocr_engine_s_sum"] = round(sum(engine_secs), 3)
+    timings["ocr_engine_s_avg"] = round(sum(engine_secs) / len(engine_secs), 3) if engine_secs else 0.0
+    timings["ocr_frame_times_s"] = frame_secs
+    boxes_by_frame.update(prefilled_boxes)
+    if a.prefilter == "shadow":
+        false_neg = [i for i in prefilter_candidates if boxes_by_frame.get(i)]
+        timings["prefilter_false_negatives"] = len(false_neg)
+        timings["prefilter_false_negative_indices"] = false_neg
+    else:
+        timings["prefilter_false_negatives"] = None
 
     # ---- rebuild per-frame boxes, filling deduped frames ----
+    t0_perf = time.perf_counter()
     frame_boxes = []
     last = []
     for i, f in enumerate(frames):
@@ -674,9 +950,16 @@ def main():
         text, score, kept = rebuild_frame(boxes, overlays, frame_w, frame_h)
         frame_cues.append({"frame": i, "time": round(i * a.interval, 2),
                            "text": text, "score": score, "boxes": kept})
+    timings["rebuild_s"] = round(time.perf_counter() - t0_perf, 3)
 
     print("[4/4] merging cues", flush=True)
+    t0_perf = time.perf_counter()
     cues = merge_cues(frame_cues)
+    timings["merge_s"] = round(time.perf_counter() - t0_perf, 3)
+    timings["cues"] = len(cues)
+    timings["frames_with_text"] = sum(1 for c in frame_cues if c["text"])
+    timings["elapsed_s"] = round(time.time() - t_all, 1)
+    timings["total_s"] = round(time.perf_counter() - t_perf0, 3)
 
     os.makedirs(a.outdir, exist_ok=True)
     with open(os.path.join(a.outdir, "subtitle_ocr.json"), "w", encoding="utf-8") as fh:
@@ -694,12 +977,16 @@ def main():
     out_txt = os.path.join(a.outdir, "subtitle_ocr.txt")
     with open(out_txt, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
+    timings_path = os.path.join(a.outdir, "timings.json")
+    with open(timings_path, "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "ocr": timings}, fh, ensure_ascii=False, indent=1)
 
     print("")
     print("frames with text : %d / %d" % (sum(1 for c in frame_cues if c["text"]), len(frame_cues)))
     print("merged cues      : %d" % len(cues))
     print("total            : %.1fs" % (time.time() - t_all))
     print("output           : %s" % out_txt)
+    print("timings          : %s" % timings_path)
 
 
 if __name__ == "__main__":

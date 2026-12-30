@@ -61,6 +61,101 @@ function entryKey(material) {
   return `${String(material?.source_url ?? '')}\u0000${String(material?.source_revision ?? '')}`
 }
 
+function isArchivedDouyinKind(kind) {
+  return kind === 'video' || kind === 'image_note'
+}
+
+// Only douyin_read archives carry aweme_id / douyin-detail.json / media dirs.
+// Envoy-synced materials can also have source_kind "video" but do not.
+function isRichDouyinEntry(e) {
+  if (!e || e.platform !== 'douyin' || !isArchivedDouyinKind(e.source_kind)) return false
+  if (e.aweme_id) return true
+  const files = Array.isArray(e.files) ? e.files : []
+  return files.includes('douyin-detail.json') || files.includes('digest/') || files.includes('images/')
+}
+
+function douyinWorkId(url) {
+  const m = String(url || '').match(/\/(?:video|note)\/(\d+)/)
+  return m ? m[1] : ''
+}
+
+function isSameWork(platform, a, b) {
+  if (a === b) return true
+  if (platform !== 'douyin') return false
+  const ida = douyinWorkId(a)
+  const idb = douyinWorkId(b)
+  return Boolean(ida && idb && ida === idb)
+}
+
+// Attach an Envoy-synced material to an existing rich Douyin archive instead of
+// creating a second visible library entry for the same work.
+async function mergeMaterialIntoEntry(root, entry, materialIds, rawText) {
+  const ids = [...new Set((materialIds || []).map(String).filter(Boolean))]
+  if (!ids.length) return
+  const entryDir = join(root, entry.dir)
+  const matDir = join(entryDir, 'materials')
+  await fs.mkdir(matDir, { recursive: true })
+  if (rawText) {
+    await fs.writeFile(join(matDir, `${ids[0]}.json`), rawText, 'utf8')
+  }
+  const metaPath = join(entryDir, 'meta.json')
+  let meta = {}
+  try { meta = JSON.parse(await fs.readFile(metaPath, 'utf8')) } catch {}
+  const mergedIds = Array.isArray(meta.material_ids) ? meta.material_ids.slice() : []
+  for (const id of ids) if (!mergedIds.includes(id)) mergedIds.push(id)
+  meta.material_ids = mergedIds
+  const files = Array.isArray(meta.files) ? meta.files.slice() : []
+  if (rawText && !files.includes('materials/')) files.push('materials/')
+  meta.files = files
+  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8')
+  entry.material_ids = mergedIds
+  entry.files = files
+}
+
+// Collapse Envoy-synced material copies (source_kind='', material.json only)
+// into the rich Douyin archive of the same work. Duplicate folders are kept
+// out of the visible library under <root>/.merged/ so nothing is lost.
+export async function mergeSyncedDuplicates(root) {
+  const index = await readIndex(root)
+  const rich = index.entries.filter(isRichDouyinEntry)
+  if (!rich.length) return { merged: 0, moved: [] }
+  const drop = new Set()
+  const moved = []
+  for (const e of index.entries) {
+    if (e.platform !== 'douyin' || isRichDouyinEntry(e)) continue
+    const target = rich.find((t) => isSameWork('douyin', t.source_url, e.source_url))
+    if (!target) continue
+    const dupDir = join(root, e.dir)
+    let meta = {}
+    try { meta = JSON.parse(await fs.readFile(join(dupDir, 'meta.json'), 'utf8')) } catch {}
+    const ids = [
+      ...(Array.isArray(meta.material_ids) ? meta.material_ids : []),
+      ...(Array.isArray(e.material_ids) ? e.material_ids : []),
+    ]
+    const uniqueIds = [...new Set(ids.map(String).filter(Boolean))]
+    let rawText = ''
+    try { rawText = await fs.readFile(join(dupDir, 'material.json'), 'utf8') } catch {}
+    if (uniqueIds.length || rawText) {
+      if (!uniqueIds.length) uniqueIds.push(e.id || `material-${Date.now()}`)
+      await mergeMaterialIntoEntry(root, target, uniqueIds, rawText)
+    }
+    try {
+      const destDir = join(root, '.merged', e.platform || 'douyin')
+      await fs.mkdir(destDir, { recursive: true })
+      let dest = join(destDir, e.folder_name || e.id || `entry-${moved.length + 1}`)
+      try { await fs.access(dest); dest = `${dest}-${Date.now()}` } catch {}
+      await fs.rename(dupDir, dest)
+      moved.push(dest)
+    } catch {}
+    drop.add(e)
+  }
+  if (drop.size) {
+    index.entries = index.entries.filter((e) => !drop.has(e))
+    await writeIndex(root, index)
+  }
+  return { merged: drop.size, moved }
+}
+
 export async function existingFolderNames(root, platform, index) {
   const names = index.entries
     .filter((e) => e.platform === platform)
@@ -121,10 +216,12 @@ async function copyVisualResources(mat, entryDir) {
 }
 
 export async function syncFromEnvoy({ root, envoyHome, now = Date.now() }) {
+  try { await mergeSyncedDuplicates(root) } catch {}
   const index = await readIndex(root)
   const keys = new Set(index.entries.map((e) => String(e.key ?? '')))
   const materials = await scanMaterials(envoyHome)
   let added = 0
+  let merged = 0
   let skippedExisting = 0
   let skippedExpired = 0
   let skippedUnusable = 0
@@ -152,6 +249,15 @@ export async function syncFromEnvoy({ root, envoyHome, now = Date.now() }) {
     }
     try {
       const platform = platformFor(mat)
+      const rich = index.entries.find((e) => e.platform === platform
+        && isRichDouyinEntry(e)
+        && isSameWork(platform, e.source_url, sourceUrl))
+      if (rich) {
+        await mergeMaterialIntoEntry(root, rich, [m.materialId], m.raw)
+        keys.add(key)
+        merged++
+        continue
+      }
       const { title, author } = extractTitleAuthor(mat)
       const existing = await existingFolderNames(root, platform, index)
       const folderName = buildFolderName({ title, author, sourceUrl, sourceRevision, existing })
@@ -192,11 +298,12 @@ export async function syncFromEnvoy({ root, envoyHome, now = Date.now() }) {
     }
   }
 
-  if (added > 0) await writeIndex(root, index)
+  if (added > 0 || merged > 0) await writeIndex(root, index)
   return {
     ok: failed.length === 0,
     scanned: materials.length,
     added,
+    merged,
     skippedExisting,
     skippedExpired,
     skippedUnusable,

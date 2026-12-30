@@ -58,7 +58,7 @@ export async function envoyCachePrune(envoyBin, { dryRun = true } = {}) {
   return runJson(envoyBin, args, 60000)
 }
 
-export async function removeEnvoyMaterials({ envoyHomeDir, candidates }) {
+export async function removeEnvoyMaterials({ envoyHomeDir, candidates = new Map() }) {
   const dir = join(envoyHomeDir || envoyHome(), 'materials')
   const removed = []
   const errors = []

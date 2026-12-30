@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { syncFromEnvoy, listEntries, deleteEntries, readIndex } from '../lib/library.js'
@@ -171,6 +171,68 @@ test('P8 acceptance: sync copies visual resources (frames) into the entry', asyn
   const copied = await readdir(join(root, 'web', platforms[0], 'frames'))
   assert.equal(copied.length, 1)
   assert.match(copied[0], /frame-001\.jpg$/)
+
+  await rm(base, { recursive: true, force: true })
+})
+
+test('Envoy material copies merge into the rich Douyin image_note archive', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'envoy-manager-merge-'))
+  const root = join(base, 'data')
+  const envoyHome = join(base, 'envoy')
+  const materials = join(envoyHome, 'materials')
+  await mkdir(materials, { recursive: true })
+  const future = Math.floor(Date.now() / 1000) + 3600
+  const noteUrl = 'https://www.douyin.com/note/7716037063917680744'
+  const folder = '【灵星社的作品】-喜欢上哪个了？'
+  const dir = join(root, 'douyin', folder)
+  await mkdir(dir, { recursive: true })
+  const meta = {
+    id: 'douyin-rich', platform: 'douyin', key: `${noteUrl}\u00007716037063917680744`,
+    source_url: noteUrl, source_revision: '7716037063917680744', source_kind: 'image_note',
+    title: '喜欢上哪个了？', author: '灵星社', folder_name: folder, material_ids: [],
+    captured_at: new Date().toISOString(), expires_at: null, text_chars: 4, duration_ms: 0,
+    aweme_id: '7716037063917680744', image_count: 7, album_total: 7, images: ['images/01.webp'],
+    files: ['meta.json', 'transcript.txt', 'douyin-detail.json', 'images/', 'page.html'],
+  }
+  await writeFile(join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8')
+  await writeFile(join(dir, 'transcript.txt'), '标题', 'utf8')
+
+  const oldFolder = '喜欢上哪个了？ - 抖音-4abd8ffa'
+  const oldDir = join(root, 'douyin', oldFolder)
+  await mkdir(oldDir, { recursive: true })
+  const oldMeta = {
+    id: 'douyin-old', platform: 'douyin', key: `${noteUrl}\u0000rev-old`,
+    source_url: noteUrl, source_revision: 'rev-old', source_kind: '',
+    title: '喜欢上哪个了？ - 抖音', author: '', folder_name: oldFolder,
+    material_ids: ['mat-old'], captured_at: new Date().toISOString(), expires_at: null,
+    text_chars: 1, files: ['meta.json', 'transcript.txt', 'material.json'],
+  }
+  await writeFile(join(oldDir, 'meta.json'), JSON.stringify(oldMeta, null, 2), 'utf8')
+  await writeFile(join(oldDir, 'material.json'), JSON.stringify({ source_url: noteUrl, source_revision: 'rev-old' }), 'utf8')
+  await writeFile(join(root, '_index.json'), JSON.stringify({
+    version: 1,
+    entries: [{ ...oldMeta, dir: `douyin/${oldFolder}` }, { ...meta, dir: `douyin/${folder}` }],
+  }), 'utf8')
+
+  await writeFile(join(materials, 'mat-new.json'), JSON.stringify({
+    source_url: noteUrl, source_revision: 'rev-new', source_kind: '',
+    title_text: '喜欢上哪个了？ - 抖音', text: 't', expires_at: future,
+  }), 'utf8')
+
+  const r = await syncFromEnvoy({ root, envoyHome })
+  assert.equal(r.added, 0)
+  assert.equal(r.merged, 1)
+  const idx = await readIndex(root)
+  assert.equal(idx.entries.length, 1)
+  const target = idx.entries[0]
+  assert.equal(target.source_kind, 'image_note')
+  assert.ok(target.material_ids.includes('mat-old'))
+  assert.ok(target.material_ids.includes('mat-new'))
+  const tmeta = JSON.parse(await readFile(join(dir, 'meta.json'), 'utf8'))
+  assert.ok(tmeta.material_ids.includes('mat-new'))
+  assert.ok(tmeta.files.includes('materials/'))
+  assert.deepEqual(await readdir(join(root, 'douyin')), [folder])
+  assert.match((await readdir(join(root, '.merged', 'douyin'))).join(','), /4abd8ffa/)
 
   await rm(base, { recursive: true, force: true })
 })

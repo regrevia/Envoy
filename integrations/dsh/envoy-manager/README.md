@@ -11,11 +11,13 @@
   - 手动「同步 Envoy 缓存」按钮
   - 打开页面自动同步（60 秒内最多一次）
   - DSH / 插件启动时自动同步（开关可关）
+  - Envoy 同作品的普通材料副本会合并进 `douyin_read` 的图文/视频归档（追加 `material_ids` 与 `materials/`），不重复显示；被合并的副本目录保留在数据根 `.merged/`
 - **管理页**：平台筛选（抖音/B站/YouTube/GitHub/网页/本地）、搜索、显示旧版本、表格（标题/作者/平台/时间/大小）、详情（文件清单 + 文本预览）、100 条/页分页
-- **删除**：单条 / 批量 / 清空整个平台；默认保留 Envoy 缓存，可单次勾选清理（`mat-*.json` + `.expires`）；越界路径拒绝
+- **删除**：单条 / 批量 / 清空整个平台；默认保留 Envoy 缓存，可单次勾选清理（`mat-*.json` + `.expires`）；只清理成功删除且无保留条目引用的材料；越界路径拒绝
 - **Envoy 缓存统计**：`envoy cache status --json` 的分类占用；「清理过期缓存」先 dry-run 展示可回收量再确认执行
 - **设置**：数据根目录（可迁移）/ 运行环境位置 / 两个自动同步开关 / Envoy 可执行文件路径 / 抖音读取环境（`douyinToolsDir` / `douyinPython`）
 - **抖音读取**：新 DSH 工具 `douyin_read`（Chromium 浏览器页面内 detail → 本地转写 + 字幕 OCR 校正 → 入库）；用户消息里的抖音链接自动路由到它（覆盖 envoy_read 的默认提示）
+- **抖音图文帖**：`douyin_read` 识别 `/note/<id>` 短链与规范链接：浏览器打开图文页，提取 `tplv-dy-aweme-images` 无水印原图与 `dySwiperSlide` 计数，按相册顺序下载原图并归档（`images/` + `meta.json`）；不走 `aweme_detail` 和视频转写；与已有视频/图文按 aweme_id 判重
 - **抖音登录**：管理页「抖音登录」卡片（状态检测、打开浏览器扫码登录、导入 cookies.txt、清除登录态）
 
 ## 安装
@@ -120,7 +122,8 @@
 ## 抖音读取（douyin_read 工具）
 
 - 用户消息里出现 `douyin.com` / `v.douyin.com` 链接时，插件会在 `agent/pre-step` 注入路由提示：**抖音链接用 `douyin_read`，不要用 `mcp__envoy__envoy_read`**
-- 工具 `douyin_read({ url })`：启动浏览器（本机 Edge / 本机 Chrome / Playwright 自带 Chromium）在页面内 fetch detail 接口 → 下载 mp4 → yueying 转写 + 字幕后处理 → 归档并返回转写
+- 工具 `douyin_read({ url, full? })`：启动浏览器（本机 Edge / 本机 Chrome / Playwright 自带 Chromium）在页面内 fetch detail 接口 → 下载 mp4 → yueying 转写 + 字幕后处理 → 归档；首次读取返回转写（默认上限 20000 字，超出截断并附归档路径）
+- 重复读取已归档视频：默认只返回标题/作者/字数/归档路径 + 短预览，不重发全文；传 `full=true` 可返回完整转写（并绕过 20000 字默认输出上限）。转写很短时直接返回全文，避免回执比原文更长；归档 `transcript.txt` 始终保留完整文本；图文帖输出不变
 - 运行环境：
   - **首次使用自动安装**：打开 Envoy 数据管理页时会检测运行环境（默认位置见「安装位置与磁盘占用」），缺少 Python 依赖则自动安装（用 uv 或本机 Python 3.10–3.13 创建 venv，pip 安装 yueying/Playwright/OCR/ffmpeg（固定 `av<14`），约 2–4 GB；pip 先并行探测各镜像响应时间，从最快的开始装、失败按序重试；管理页显示进度、耗时与日志）
   - **浏览器**：自动按 Edge → Chrome → Playwright Chromium 选择；没有系统 Edge/Chrome 时自动下载 Playwright Chromium（约 170 MB）到运行环境目录。不同浏览器使用不同 profile 目录，切换浏览器后需要重新扫码登录
@@ -129,6 +132,7 @@
 - 归档位置：`<dataRoot>/douyin/【作者的作品】-标题/`（`digest/`、`douyin-detail.json`、`meta.json`、`transcript.txt`、`src.mp4`）
 - 字幕 OCR 管线：
   - `douyin/ocr_subtitle.py`：默认 1 秒一帧；有 ASR 时先抽约 10 张全帧探针，用句子级时间戳（优先 `transcript.srt`，否则 `transcript.txt` 段落）按"与语音重合的字幕行"自动定位字幕带（0.12 搜索窗，避开字幕上方的图表/标签行；无 ASR 时回退固定 y 71%–90%）；OCR 框按行聚类排序，过滤低分框（<0.7）、重叠框和贴边短水印，超大字形帧检测失败时半尺寸重试
+  - 时间优化（2026-12-28）：空白帧保守预筛（`--prefilter off|shadow|on`，默认 on；环境变量 `DOUYIN_OCR_PREFILTER`）、pHash+文本掩码去重（默认开；`--no-mask-dedup` / `DOUYIN_OCR_MASK_DEDUP=0` 关闭）、probe 10 帧并行（`--probe-workers`，默认 10，`1` = 串行）；6 条评测样本输出与优化前逐字一致
   - `douyin/correct_transcript.py`：质量闸门（乱码拉丁串占比、与 ASR 同时间字符重合度、数字/长度）结果写入 `digest/ocr-gate.json`；不通过时清理旧的推导文件（corrected / subtitle / term-map / 05-diff / citations），原始 `subtitle_ocr.*` 保留排查
   - 返回文本优先级：`ocr-gate.json` 通过时 `transcript-subtitle.txt` 优先，否则 `transcript-corrected.txt` → `transcript.txt`；没有闸门记录的旧归档视为未校验，不优先返回字幕原文
   - 回归测试：`python test/test_ocr_gate.py`（质量闸门+术语映射）；OCR 评测：`python test/ocr_eval.py --runs <含各视频 OCR 输出目录的目录>`，人工校对样本在 `test/fixtures/ocr/`
@@ -193,10 +197,10 @@
 ```
 cd <你的仓库目录>
 node --check index.js client.js
-node --test test/p2.test.mjs test/p4p5.test.mjs test/acceptance.test.mjs test/douyin.test.mjs
+node --test test/p2.test.mjs test/p4p5.test.mjs test/acceptance.test.mjs test/douyin.test.mjs test/delete-routes.test.mjs
 ```
 
-测试覆盖：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择 / PyAV 版本约束 / 断点续传 / OCR 闸门选文本。另含 6 项 Python 测试（`test/test_ocr_gate.py`）。
+共 41 项 Node 测试：平台识别 / 命名清洗 / 标题作者抽取 / 重名 / 越界 / 同步去重幂等 / 删除与缓存清理 / 根目录迁移 / 非空目标拒绝 / resolveEnvoyBin / frames 复制 / Netscape cookies 解析 / 抖音链接路由 / 工具渲染与截断 / cookies 导入校验 / 跨平台路径 / 浏览器检测与回退 / profile 分浏览器 / 安装缓存目录 / 默认运行目录选择 / PyAV 版本约束 / 断点续传 / OCR 闸门选文本 / 部分删除失败 / 共享引用 / 路径越界 / 两条删除接口显式授权。另含 12 项 Python 测试（`test_ocr_gate.py` 6、`test_note_gallery.py` 3、`test_ocr_prefilter.py` 3）。
 
 安全说明见 [docs/SECURITY.md](docs/SECURITY.md)。
 

@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseNetscapeCookies, importDouyinCookies } from '../lib/douyin-login.js'
-import { isDouyinUrl, douyinToolText, resolveDouyinConfig, defaultDouyinRuntimeDir, pickTranscript } from '../lib/douyin.js'
+import { isDouyinUrl, douyinToolText, resolveDouyinConfig, defaultDouyinRuntimeDir, pickTranscript, ingestWork } from '../lib/douyin.js'
 import { detectBrowserChannel, normalizeBrowserChannel, profileDirName, browserLabel } from '../lib/browser.js'
 import { douyinPackages, DOUYIN_VERIFY_CODE, downloadToFile, setupCacheEnv } from '../lib/douyin-setup.js'
 import { injectDouyinRouting } from '../lib/routing.js'
@@ -96,6 +96,139 @@ test('douyinToolText formats success, truncates long transcript and shows login 
 
   const plain = douyinToolText({ ok: false, error: 'other' })
   assert.doesNotMatch(plain, /需要登录抖音/)
+})
+
+test('douyinToolText short receipt for repeated video reads and full opt-in', () => {
+  const body = '甲'.repeat(500)
+  const short = douyinToolText({
+    ok: true, already: true, title: 'T', author: 'A', dir: 'douyin/x', transcript: body,
+  })
+  assert.match(short, /【抖音】T · A/)
+  assert.match(short, /已归档：douyin\/x/)
+  assert.match(short, /字数：500/)
+  assert.match(short, /预览：甲{180}…/)
+  assert.match(short, /transcript\.txt/)
+  assert.match(short, /full=true/)
+  assert.ok(!short.includes('甲'.repeat(181)))
+  assert.ok(short.length < 500)
+
+  const full = douyinToolText({
+    ok: true, already: true, title: 'T', author: 'A', dir: 'douyin/x', transcript: body,
+  }, { full: true })
+  assert.ok(full.includes(body))
+  assert.doesNotMatch(full, /预览：/)
+
+  const tiny = douyinToolText({
+    ok: true, already: true, title: 'T', author: 'A', dir: 'douyin/x', transcript: '短文本',
+  })
+  assert.match(tiny, /短文本/)
+  assert.doesNotMatch(tiny, /预览：/)
+})
+
+test('douyinToolText short receipt accepts precomputed preview and count', () => {
+  const short = douyinToolText({
+    ok: true, already: true, title: '标题', author: '作者', dir: 'douyin/y',
+    transcript_chars: 3881, transcript_preview: '前文…',
+  })
+  assert.match(short, /字数：3881/)
+  assert.match(short, /预览：前文…/)
+
+  const full = douyinToolText({
+    ok: true, already: true, title: '标题', author: '作者', dir: 'douyin/y', transcript: '完整正文',
+  }, { full: true })
+  assert.match(full, /完整正文/)
+})
+
+test('douyinToolText full=true returns transcripts above the default 20000 limit', () => {
+  const longText = 'x'.repeat(20050)
+  const full = douyinToolText({ ok: true, title: 'T', dir: 'douyin/x', transcript: longText }, { full: true })
+  assert.ok(full.includes(longText))
+  assert.doesNotMatch(full, /已截断/)
+})
+
+test('douyinToolText keeps image note output when already=true', () => {
+  const note = douyinToolText({
+    ok: true, already: true, kind: 'image_note', title: '图文标题', author: '灵星社',
+    dir: 'douyin/n', images: ['images/01.webp'], image_count: 1, album_total: 1,
+    transcript: '图文正文',
+  })
+  assert.match(note, /【抖音图文】图文标题 · 灵星社/)
+  assert.match(note, /douyin\/n\/images\/01\.webp/)
+  assert.match(note, /图文正文/)
+})
+
+test('ingestWork repeated video read hides transcript unless full=true', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'envoy-ingest-root-'))
+  const work = await mkdtemp(join(tmpdir(), 'envoy-ingest-work-'))
+  try {
+    const dirName = 'douyin/test-video'
+    const entry = join(root, dirName)
+    await mkdir(join(entry, 'digest'), { recursive: true })
+    const transcript = '转录正文'.repeat(100)
+    await writeFile(join(entry, 'digest', 'transcript.txt'), transcript, 'utf8')
+    await writeFile(join(entry, 'meta.json'), JSON.stringify({ source_kind: 'video' }), 'utf8')
+    await writeFile(join(root, '_index.json'), JSON.stringify({
+      version: 1,
+      entries: [{
+        platform: 'douyin', source_kind: 'video',
+        source_url: 'https://www.douyin.com/video/123',
+        dir: dirName, title: 'T', author: 'A',
+      }],
+    }), 'utf8')
+    const detail = { aweme_id: '123' }
+    const short = await ingestWork({ workDir: work, detail, dataRoot: root })
+    assert.equal(short.already, true)
+    assert.equal(short.transcript, undefined)
+    assert.equal(short.transcript_chars, transcript.length)
+    assert.equal(short.transcript_preview, transcript.slice(0, 180) + '…')
+    assert.ok(douyinToolText(short).length < 500)
+    assert.equal(await readFile(join(entry, 'digest', 'transcript.txt'), 'utf8'), transcript)
+    const full = await ingestWork({ workDir: work, detail, dataRoot: root, full: true })
+    assert.equal(full.transcript, transcript)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('ingestWork first archive returns the full transcript', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'envoy-ingest-newroot-'))
+  const work = await mkdtemp(join(tmpdir(), 'envoy-ingest-newwork-'))
+  try {
+    await mkdir(join(work, 'digest'), { recursive: true })
+    const transcript = '首次转写内容'.repeat(10)
+    await writeFile(join(work, 'digest', 'transcript.txt'), transcript, 'utf8')
+    const detail = {
+      aweme_id: '999', desc: '标题', author: { nickname: '作者' }, video: { duration: 1000 },
+    }
+    const r = await ingestWork({ workDir: work, detail, dataRoot: root })
+    assert.equal(r.ok, true)
+    assert.equal(r.already, false)
+    assert.equal(r.transcript, transcript)
+    assert.ok(existsSync(join(root, r.dir, 'transcript.txt')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('douyinToolText formats image note gallery with counts and files', () => {
+  const note = douyinToolText({
+    ok: true,
+    kind: 'image_note',
+    title: '图文标题',
+    author: '灵星社',
+    dir: 'douyin/x',
+    images: ['images/01.webp', 'images/02.webp'],
+    image_count: 2,
+    album_total: 3,
+    transcript: '图文正文',
+  })
+  assert.match(note, /【抖音图文】图文标题 · 灵星社/)
+  assert.match(note, /图片：2 \/ 3 张（无水印原图）/)
+  assert.match(note, /douyin\/x\/images\/01\.webp/)
+  assert.match(note, /仅拿到 2\/3 张/)
+  assert.match(note, /图文正文/)
 })
 
 test('importDouyinCookies rejects bad files and keeps the source file', async () => {

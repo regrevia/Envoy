@@ -24,6 +24,14 @@ export class DouyinConfigError extends Error {
 }
 
 const RUNTIME_MIN_FREE_BYTES = 8 * 1024 * 1024 * 1024
+const REPEAT_PREVIEW_MAX = 180
+const REPEAT_TITLE_MAX = 100
+const REPEAT_INLINE_MAX = 250
+
+function clipText(text, max) {
+  const s = String(text || '')
+  return s.length > max ? s.slice(0, max) + '…' : s
+}
 
 // On Windows prefer a non-system drive with enough free space for the runtime
 // (venv + model + optional Chromium). Fall back to the user profile directory.
@@ -204,14 +212,23 @@ export async function pickTranscript(digestDir) {
   return ''
 }
 
-async function ingestWork({ workDir, detail, dataRoot }) {
+export async function ingestWork({ workDir, detail, dataRoot, full = false }) {
   const awemeId = String(detail?.aweme_id || '')
   if (!awemeId) return { ok: false, error: '作品详情缺少 aweme_id' }
-  const sourceUrl = `https://www.douyin.com/video/${awemeId}`
+  const isNote = detail?.image_post === true || detail?.note?.type === 'image_note'
+  const note = detail?.note || {}
+  const sourceUrl = isNote
+    ? `https://www.douyin.com/note/${awemeId}`
+    : `https://www.douyin.com/video/${awemeId}`
   const sourceRevision = awemeId
   const index = await readIndex(dataRoot)
+  const wantedKind = isNote ? 'image_note' : 'video'
   const existing = index.entries.find(
-    (e) => e.platform === 'douyin' && (e.source_url === sourceUrl || String(e.source_url || '').includes(`/video/${awemeId}`)),
+    (e) => e.platform === 'douyin' && e.source_kind === wantedKind && (
+      e.source_url === sourceUrl
+      || String(e.source_url || '').includes(`/video/${awemeId}`)
+      || String(e.source_url || '').includes(`/note/${awemeId}`)
+    ),
   )
   if (existing) {
     let text = ''
@@ -219,14 +236,32 @@ async function ingestWork({ workDir, detail, dataRoot }) {
     if (!text) {
       try { text = await fs.readFile(join(dataRoot, existing.dir, 'transcript.txt'), 'utf8') } catch {}
     }
+    let existingDetail = {}
+    try {
+      existingDetail = JSON.parse(await fs.readFile(join(dataRoot, existing.dir, 'meta.json'), 'utf8'))
+    } catch {}
+    const noted = existingDetail?.source_kind === 'image_note' || existing?.source_kind === 'image_note'
+    const includeTranscript = noted || full || text.length <= REPEAT_INLINE_MAX
     return {
       ok: true, already: true,
       dir: existing.dir, title: existing.title, author: existing.author || '',
-      transcript: text,
+      ...(includeTranscript ? { transcript: text } : {
+        transcript_chars: text.length,
+        transcript_preview: clipText(text, REPEAT_PREVIEW_MAX),
+      }),
+      ...(noted ? {
+        kind: 'image_note',
+        images: Array.isArray(existingDetail?.images) ? existingDetail.images : [],
+        image_count: existingDetail?.image_count,
+        album_total: existingDetail?.album_total,
+        abs_dir: join(dataRoot, existing.dir),
+      } : {}),
     }
   }
 
-  const title = String(detail?.desc || '').replace(/\s+/g, ' ').trim() || `抖音视频 ${awemeId}`
+  const noteTitle = String(note?.title || '').replace(/\s+/g, ' ').trim()
+  const title = String(detail?.desc || noteTitle || '').replace(/\s+/g, ' ').trim()
+    || (isNote ? `抖音图文 ${awemeId}` : `抖音视频 ${awemeId}`)
   const author = String(detail?.author?.nickname || '').trim()
   const names = await existingFolderNames(dataRoot, 'douyin', index)
   const folder = buildFolderName({ title, author, sourceUrl, sourceRevision, existing: names })
@@ -240,16 +275,20 @@ async function ingestWork({ workDir, detail, dataRoot }) {
     await movePath(src, join(entryDir, dstName))
   }
 
-  const text = await pickTranscript(join(entryDir, 'digest'))
+  const text = isNote
+    ? String(detail?.desc || title).trim()
+    : await pickTranscript(join(entryDir, 'digest'))
   await fs.writeFile(join(entryDir, 'transcript.txt'), text, 'utf8')
   const durationMs = Number(detail?.video?.duration) || 0
+  const imageFiles = isNote && Array.isArray(note?.files) ? note.files.map(String) : []
+  const albumTotal = isNote ? (Number(note?.album_total) || null) : undefined
   const meta = {
     id: `douyin-${shortId(sourceUrl, sourceRevision)}`,
     platform: 'douyin',
     key: `${sourceUrl}\u0000${sourceRevision}`,
     source_url: sourceUrl,
     source_revision: sourceRevision,
-    source_kind: 'video',
+    source_kind: isNote ? 'image_note' : 'video',
     title,
     author,
     folder_name: folder,
@@ -259,7 +298,12 @@ async function ingestWork({ workDir, detail, dataRoot }) {
     text_chars: text.length,
     duration_ms: durationMs,
     aweme_id: awemeId,
-    files: ['meta.json', 'transcript.txt', 'douyin-detail.json', 'digest/'],
+    ...(isNote ? {
+      image_count: imageFiles.length,
+      album_total: albumTotal,
+      images: imageFiles,
+    } : {}),
+    files: ['meta.json', 'transcript.txt', 'douyin-detail.json', ...(isNote ? ['images/', 'page.html'] : ['digest/'])],
   }
   await fs.writeFile(join(entryDir, 'meta.json'), JSON.stringify(meta, null, 2) + '\n', 'utf8')
   index.entries.push({ ...meta, dir: `douyin/${folder}` })
@@ -267,11 +311,19 @@ async function ingestWork({ workDir, detail, dataRoot }) {
   return {
     ok: true, already: false,
     dir: `douyin/${folder}`, title, author, transcript: text, duration_ms: durationMs,
+    ...(isNote ? {
+      kind: 'image_note',
+      images: imageFiles,
+      image_count: imageFiles.length,
+      album_total: albumTotal,
+      abs_dir: entryDir,
+    } : {}),
   }
 }
 
-export function douyinToolText(value) {
+export function douyinToolText(value, options = {}) {
   const v = value && typeof value === 'object' ? value : {}
+  const full = options && options.full === true
   if (v.ok !== true) {
     const lines = [`抖音读取失败：${v.error || '未知错误'}`]
     if (v.needs_login) {
@@ -280,23 +332,70 @@ export function douyinToolText(value) {
     }
     return lines.join('\n')
   }
-  const lines = []
-  lines.push(`【抖音】${v.title || ''}${v.author ? ' · ' + v.author : ''}`)
-  lines.push(`已归档：${v.dir || ''}`)
-  const text = String(v.transcript || '') || '（无可用转写文本，详见归档目录）'
-  const MAX = 20000
-  lines.push('')
-  if (text.length > MAX) {
-    lines.push(text.slice(0, MAX))
-    lines.push('')
-    lines.push(`…已截断（共 ${text.length} 字），完整文本见 ${v.dir}/transcript.txt`)
-  } else {
-    lines.push(text)
+  const isNote = v.kind === 'image_note'
+  const title = String(v.title || '')
+  const authorSuffix = v.author ? ' · ' + v.author : ''
+  const archivedLine = `已归档：${v.dir || ''}`
+  if (isNote) {
+    const lines = [`【抖音图文】${title}${authorSuffix}`, archivedLine]
+    const imgs = Array.isArray(v.images) ? v.images.map(String) : []
+    const total = Number(v.album_total) || 0
+    const count = Number(v.image_count) || imgs.length
+    if (v.abs_dir) lines.push(`本地目录：${v.abs_dir}`)
+    lines.push(`图片：${count}${total ? ' / ' + total : ''} 张（无水印原图）`)
+    if (imgs.length) {
+      lines.push('')
+      lines.push('图片文件：')
+      for (const img of imgs) lines.push(`  ${v.abs_dir ? join(v.abs_dir, img) : `${v.dir}/${img}`}`)
+    }
+    if (total && count < total) {
+      lines.push('', `⚠ 仅拿到 ${count}/${total} 张，可能有图片未加载或下载失败`)
+    }
+    const caption = String(v.transcript || '').trim()
+    if (caption) {
+      lines.push('')
+      lines.push(caption)
+    }
+    return lines.join('\n')
   }
-  return lines.join('\n')
+  const headerFor = (t) => `【抖音】${t}${authorSuffix}`
+  const raw = typeof v.transcript === 'string' ? v.transcript : ''
+  const buildFull = () => {
+    const lines = [headerFor(title), archivedLine, '']
+    const text = String(v.transcript || '') || '（无可用转写文本，详见归档目录）'
+    const max = full ? Infinity : 20000
+    if (text.length > max) {
+      lines.push(text.slice(0, 20000))
+      lines.push('')
+      lines.push(`…已截断（共 ${text.length} 字），完整文本见 ${v.dir}/transcript.txt`)
+    } else {
+      lines.push(text)
+    }
+    return lines.join('\n')
+  }
+  const repeatVideo = v.already === true && !full
+  if (!repeatVideo) return buildFull()
+  const total = v.transcript_chars !== undefined && v.transcript_chars !== null
+    ? Number(v.transcript_chars) : raw.length
+  const source = typeof v.transcript_preview === 'string' ? v.transcript_preview : raw
+  let preview = source.slice(0, REPEAT_PREVIEW_MAX)
+  if (source.length > REPEAT_PREVIEW_MAX) preview += '…'
+  const shortLines = [
+    headerFor(clipText(title, REPEAT_TITLE_MAX)),
+    `已归档：${v.dir || ''}（完整文本见 transcript.txt；传 full=true 可内联）`,
+    `字数：${Number.isFinite(total) ? total : raw.length}（重复读取未重发全文）`,
+    '',
+    `预览：${preview || '（无可用转写文本）'}`,
+  ]
+  const shortOut = shortLines.join('\n')
+  if (typeof v.transcript === 'string') {
+    const fullOut = buildFull()
+    if (fullOut.length <= shortOut.length) return fullOut
+  }
+  return shortOut
 }
 
-export async function runDouyinRead({ url, dataRoot, settings = {}, signal } = {}) {
+export async function runDouyinRead({ url, dataRoot, settings = {}, signal, full = false } = {}) {
   const link = String(url || '').trim()
   if (!isDouyinUrl(link)) return { ok: false, error: '仅支持抖音链接（douyin.com / v.douyin.com 等）' }
   if (!dataRoot) return { ok: false, error: 'dataRoot 未配置' }
@@ -341,7 +440,7 @@ export async function runDouyinRead({ url, dataRoot, settings = {}, signal } = {
     } catch (e) {
       return { ok: false, error: `无法读取作品 meta.json：${(e && e.message) || e}` }
     }
-    return await ingestWork({ workDir, detail, dataRoot })
+    return await ingestWork({ workDir, detail, dataRoot, full })
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) }
   } finally {
