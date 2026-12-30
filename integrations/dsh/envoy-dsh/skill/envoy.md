@@ -332,7 +332,7 @@ to check. Omit unrelated identities. Literal timecodes may be clock times,
 so verify before treating them as video offsets. Never post or send.
 
 If ordinary fetching returns a verification wall or an empty shell, try
-`envoy_read` before declaring failure. A login button alone is insufficient.
+`mcp__envoy__envoy_read` before declaring failure. A login button alone is insufficient.
 If the requested content is readable, use it. For `challenge_required`,
 `cookies_required` or a gated partial result, name the missing part and ask
 whether to complete verification in the browser or use visible material only.
