@@ -140,3 +140,14 @@ def test_explicit_no_auto_setup_skips_download(monkeypatch):
 
     assert browser.ensure_browser_ready(auto_setup=False) is False
     assert calls == []
+
+
+def test_shell_only_install_must_match_playwright_revision(tmp_path):
+    full = tmp_path / "chromium-123" / "chrome-linux" / "chrome"
+    shell = tmp_path / "chromium_headless_shell-123" / "chrome-headless-shell-linux64" / "chrome-headless-shell"
+    shell.parent.mkdir(parents=True)
+    assert not browser._headless_shell_exists(full)
+    shell.touch()
+    assert browser._headless_shell_exists(full)
+    assert not browser._headless_shell_exists(tmp_path / "chromium-124" / "chrome")
+    assert not browser._headless_shell_exists(tmp_path / "chrome")

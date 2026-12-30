@@ -2,6 +2,13 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.80 - 2026-12-30
+
+- 只装了对应版本 Chromium 无头浏览器时也能后台读取。每个任务独立建页，用户接手验证窗口后停止自动滚动和点击，只在原链接恢复时读取。
+- 评论区读取保留已显示完整边界的抖音讨论摘录，跳过播放器等待。返回原作链接，未定位到单条评论时明确禁止按目标评论起草回复。
+
+Headless-only Chromium installs can read in the background. Visible verification waits passively for the original URL. Discussion excerpts keep their work link and never count as a verified reply target.
+
 ## 0.1.79 - 2026-12-30
 
 - 多个订阅可用 `watch --once` 共用一次本地读取或公开 HTTPS 请求，按各自游标计算差异。相同基线可共用 304 响应，来源范围不同则停止。[使用示例](https://github.com/regrevia/Envoy/blob/v0.1.79/docs/local-review.md)

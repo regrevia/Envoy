@@ -694,6 +694,19 @@ def prune_browser_versions(*, dry_run: bool = False) -> dict:
     return report
 
 
+def _headless_shell_exists(executable: Path) -> bool:
+    """Playwright --only-shell installs a sibling of the full browser."""
+    for parent in executable.parents:
+        match = re.fullmatch(r"chromium-([0-9]+)", parent.name)
+        if match:
+            shell = parent.with_name("chromium_headless_shell-" + match[1])
+            return any(path.is_file() for pattern in (
+                "*/chrome-headless-shell", "*/chrome-headless-shell.exe",
+                "*/headless_shell", "*/headless_shell.exe",
+            ) for path in shell.glob(pattern))
+    return False
+
+
 def browser_runtime_status() -> dict:
     disk = browser_disk_usage()
     try:
@@ -711,10 +724,12 @@ def browser_runtime_status() -> dict:
 
         with sync_playwright() as playwright:
             executable = Path(playwright.chromium.executable_path)
-            ready = executable.is_file()
+            visible = executable.is_file()
+            ready = visible or _headless_shell_exists(executable)
     except Exception:
-        ready = False
+        ready = visible = False
     return {
+        "visible_ready": visible,
         "installed": True,
         "browser": "chromium",
         "ready": ready,
@@ -747,7 +762,8 @@ def _chromium_executable_exists() -> bool:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as playwright:
-            return Path(playwright.chromium.executable_path).is_file()
+            executable = Path(playwright.chromium.executable_path)
+            return executable.is_file() or _headless_shell_exists(executable)
     except Exception:
         return False
 
@@ -1152,10 +1168,7 @@ _dismiss_login_overlays = _dismiss_overlays
 
 
 def work_page(context):
-    """Never repurpose a restored work tab from the isolated profile."""
-    pages = list(context.pages)
-    if len(pages) == 1 and pages[0].url == "about:blank":
-        return pages[0]
+    """Even about:blank can hold live input or another task awaiting navigation."""
     return context.new_page()
 
 
@@ -1360,8 +1373,13 @@ def _capture(
     scroll_rounds: int = 4,
     wheel: bool = False,
     click_labels=None,
+    observed: tuple[str, str] | None = None,
 ) -> BrowserPage:
-    title, text = _load_visible_content(
+    from .comments import target, visible_comments
+
+    # Comment reads need the current thread, never a lazy video player.
+    comment = target(source_url)
+    title, text = observed or _load_visible_content(
         page, rounds=scroll_rounds, wheel=wheel, click_labels=click_labels
     )
     if _credential_form_present(page, str(page.url or source_url), title, text):
@@ -1376,7 +1394,7 @@ def _capture(
     except Exception as exc:
         raise BrowserReadError(f"Could not capture the visible page ({type(exc).__name__})") from exc
     page_video_urls = tuple(_page_video_urls(page))
-    if not any(_is_http_media_url(url) for url in page_video_urls):
+    if not comment and observed is None and not any(_is_http_media_url(url) for url in page_video_urls):
         # A player that is still hidden or loading has no downloadable source
         # yet; without this window the capture records `blob:` internals only.
         page_video_urls = tuple(_await_page_video_url(page) or page_video_urls)
@@ -1385,7 +1403,6 @@ def _capture(
         current = _douyin_detail_source(page, source_url)
         if current in page_video_urls:
             page_video_urls = (current,)
-    from .comments import visible_comments
 
     return BrowserPage(
         comments=visible_comments(page, source_url),
@@ -1654,6 +1671,13 @@ def read_page(
                             egress_url = landed_url
                             egress_kind = _page_category(landed_url)
                         continue
+                    from .comments import discussion_excerpt, target
+
+                    locator = target(source_url)
+                    # A second scrolling pass can unmount the visible discussion.
+                    if (locator and locator["platform"] == "douyin" and "comment_id" not in locator
+                            and discussion_excerpt(text)):
+                        return _capture(page, source_url, observed=(title, text))
                     return _capture(
                         page,
                         source_url,
@@ -1721,7 +1745,6 @@ def read_page(
         context = launch(headless=False, proxy_server=challenge_proxy)
         try:
             page = work_page(context)
-            _install_media_capture(page)
             _navigate(
                 context,
                 page,
@@ -1741,23 +1764,17 @@ def read_page(
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(500)
-                # Close any prompt before deciding the page is still walled; the
-                # user was asked to sign in, not to click the site's cookie
-                # banner or its "open in app" layer.
-                _load_visible_content(
-                    page, rounds=scroll_rounds, wheel=wheel, click_labels=click_labels
-                )
-                _title, text, challenge = _page_state(page)
-                _check_tiktok_region(str(page.url or source_url), text)
+                # Once handed over, never click, scroll, dismiss or capture a different page.
+                if page.url != source_url:
+                    continue
+                title, text, challenge = _page_state(page)
+                if page.url != source_url:
+                    continue
+                _check_tiktok_region(source_url, text)
                 if not challenge and len(text) >= 20:
-                    return _capture(
-                        page,
-                        source_url,
-                        capture_screenshot=capture_screenshot,
-                        scroll_rounds=scroll_rounds,
-                        wheel=wheel,
-                        click_labels=click_labels,
-                    )
+                    result = _capture(page, source_url, observed=(title, text))
+                    if result.url == source_url:
+                        return result
             safe_url = _redacted(challenge_url) if challenge_url else None
             raise BrowserChallengeRequired(
                 "The visible page still requires login or security verification; "

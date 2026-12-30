@@ -2085,3 +2085,61 @@ def test_direct_media_download_requires_a_media_redirect_for_generic_binaries(mo
         time.monotonic() + 5,
     ) is None
     assert list(tmp_path.iterdir()) == []
+
+
+def test_user_handoff_stays_passive_and_ignores_another_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "_visible_browser_allowed", lambda override: True)
+    chromium = FakeChromium("安全验证，请完成登录后继续。")
+    source = "https://example.org/watch?id=1"
+    observed = []
+    load = browser._load_visible_content
+
+    def background_only(page, **kwargs):
+        assert page.context.headless
+        return load(page, **kwargs)
+
+    def takeover(_url):
+        page = chromium.launches[-1][0].page
+        urls = iter(["https://example.org/watch?id=2", source])
+
+        def wait(_ms):
+            page.url = next(urls)
+            observed.append(page.url)
+            page.body_text = chromium.visible_text if page.url == source else "another private video description"
+
+        page.wait_for_timeout = wait
+
+    monkeypatch.setattr(browser, "_load_visible_content", background_only)
+    result = browser.read_page(source, profile_dir=tmp_path / "profile",
+                               playwright_factory=lambda: FakePlaywrightManager(chromium),
+                               on_user_action=takeover, max_work_seconds=5, allow_visible=True)
+    assert len(observed) == 2
+    assert result.text == chromium.visible_text and result.url == source
+
+
+def test_note_discussion_keeps_first_bounded_view_without_waiting_for_player(tmp_path, monkeypatch):
+    text = "全部评论\n这是一条可以核对的测试评论，仅作为测试样本\n回复\n暂时没有更多评论"
+    chromium = FakeChromium(text)
+    loads = []
+
+    def load(page, **kwargs):
+        loads.append(page.url)
+        return "", text
+
+    monkeypatch.setattr(browser, "_load_visible_content", load)
+    monkeypatch.setattr(browser, "_await_page_video_url", lambda *_: pytest.fail("waited for video"))
+    url = "https://www.douyin.com/note/123#comments"
+    result = browser.read_page(url, profile_dir=tmp_path / "profile",
+                               playwright_factory=lambda: FakePlaywrightManager(chromium),
+                               max_work_seconds=5, allow_visible=False)
+    assert loads == [url] and result.text == text
+
+
+def test_blank_url_is_not_proof_of_page_ownership():
+    context = FakeContext(True, "in-progress input")
+    context.page.url = "about:blank"
+    context.new_page = lambda: FakePage("")
+    tasks = [browser.work_page(context) for _ in range(3)]
+    assert len(set(tasks)) == 3 and context.page not in tasks
+    tasks[0].close()
+    assert not any(page.closed for page in (context.page, *tasks[1:]))

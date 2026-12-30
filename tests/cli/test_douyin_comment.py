@@ -134,3 +134,11 @@ def test_note_discussion_from_short_link_is_only_an_excerpt(monkeypatch):
     assert not reader.comments.discussion_excerpt(text.replace("暂时没有更多评论", ""))
     exact = reader.read_public_page(reader.ReadRequest(request_id="exact", source={"url": note + "?comment_id=123"}))
     assert exact.result == reader.ReadResult.BLOCKED
+
+
+def test_visible_section_is_not_a_verified_target(monkeypatch):
+    result = read(monkeypatch, "unused=ignore#comments")
+    details = result.coverage.modalities["text"].details
+    assert result.result == reader.ReadResult.PARTIAL
+    assert details["work_url"] == WORK and details["visible_count"] == 2
+    assert details["draft_eligible"] is False and "target_id" not in details

@@ -250,8 +250,8 @@ def read_comment(request, locator, dns_cache):
         reader=name, comment_status="visible_subset" if section else "matched", **locator
     )
     coverage = result.coverage.modalities["text"]
+    coverage.details["work_url"] = locator["url"].split("?")[0].split("#")[0]
     if not section:
-        coverage.details["work_url"] = locator["url"].split("?")[0].split("#")[0]
         coverage.details["target_id"] = locator.get("reply_id", locator["comment_id"])
         # Only cite literal timestamps in the selected comment, never its parent.
         selected = lines[-1]
@@ -264,11 +264,12 @@ def read_comment(request, locator, dns_cache):
             row.get("truncated") for row in page.comments
         )
     if section:
+        coverage.details.update(complete=False, draft_eligible=False)
         if excerpt:
-            coverage.details.update(comment_status="visible_excerpt", complete=False, draft_eligible=False)
+            coverage.details.update(comment_status="visible_excerpt")
             coverage.unresolved.append("Visible discussion only. Comment IDs and reply relationships are unverified.")
         else:
-            coverage.details.update(visible_count=len(lines), complete=False)
+            coverage.details.update(visible_count=len(lines))
         coverage.unresolved.append("Visible comments only. Collapsed or unloaded replies may be missing.")
     if any(row.get("truncated") for row in page.comments):
         coverage.unresolved.append("Long comment text was clipped at 4096 characters.")
