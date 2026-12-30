@@ -61,99 +61,41 @@ function entryKey(material) {
   return `${String(material?.source_url ?? '')}\u0000${String(material?.source_revision ?? '')}`
 }
 
-function isArchivedDouyinKind(kind) {
-  return kind === 'video' || kind === 'image_note'
+export function douyinWorkId(url) {
+  try {
+    const u = new URL(url)
+    if (!['www.douyin.com', 'douyin.com', 'm.douyin.com'].includes(u.hostname)) return ''
+    return u.pathname.match(/^\/(?:video|note)\/(\d+)\/?$/)?.[1] || ''
+  } catch { return '' }
 }
 
-// Only douyin_read archives carry aweme_id / douyin-detail.json / media dirs.
-// Envoy-synced materials can also have source_kind "video" but do not.
-function isRichDouyinEntry(e) {
-  if (!e || e.platform !== 'douyin' || !isArchivedDouyinKind(e.source_kind)) return false
-  if (e.aweme_id) return true
-  const files = Array.isArray(e.files) ? e.files : []
-  return files.includes('douyin-detail.json') || files.includes('digest/') || files.includes('images/')
-}
-
-function douyinWorkId(url) {
-  const m = String(url || '').match(/\/(?:video|note)\/(\d+)/)
-  return m ? m[1] : ''
-}
-
-function isSameWork(platform, a, b) {
-  if (a === b) return true
-  if (platform !== 'douyin') return false
-  const ida = douyinWorkId(a)
-  const idb = douyinWorkId(b)
-  return Boolean(ida && idb && ida === idb)
-}
-
-// Attach an Envoy-synced material to an existing rich Douyin archive instead of
-// creating a second visible library entry for the same work.
-async function mergeMaterialIntoEntry(root, entry, materialIds, rawText) {
-  const ids = [...new Set((materialIds || []).map(String).filter(Boolean))]
-  if (!ids.length) return
-  const entryDir = join(root, entry.dir)
-  const matDir = join(entryDir, 'materials')
-  await fs.mkdir(matDir, { recursive: true })
-  if (rawText) {
-    await fs.writeFile(join(matDir, `${ids[0]}.json`), rawText, 'utf8')
+// Only attach new material. Existing folders may contain annotations or different revisions.
+async function attachMaterial(root, entry, { materialId, raw }) {
+  const dir = await checkedArchivePath(root, entry)
+  const path = join(dir, 'meta.json')
+  if (!(await fs.lstat(path)).isFile()) throw new Error('invalid archive metadata')
+  const meta = JSON.parse(await fs.readFile(path, 'utf8'))
+  if (meta.id !== entry.id || entryKey(meta) !== entryKey(entry) ||
+      !Array.isArray(meta.material_ids) || !Array.isArray(meta.files)) {
+    throw new Error('archive metadata mismatch')
   }
-  const metaPath = join(entryDir, 'meta.json')
-  let meta = {}
-  try { meta = JSON.parse(await fs.readFile(metaPath, 'utf8')) } catch {}
-  const mergedIds = Array.isArray(meta.material_ids) ? meta.material_ids.slice() : []
-  for (const id of ids) if (!mergedIds.includes(id)) mergedIds.push(id)
-  meta.material_ids = mergedIds
-  const files = Array.isArray(meta.files) ? meta.files.slice() : []
-  if (rawText && !files.includes('materials/')) files.push('materials/')
-  meta.files = files
-  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8')
-  entry.material_ids = mergedIds
-  entry.files = files
-}
-
-// Collapse Envoy-synced material copies (source_kind='', material.json only)
-// into the rich Douyin archive of the same work. Duplicate folders are kept
-// out of the visible library under <root>/.merged/ so nothing is lost.
-export async function mergeSyncedDuplicates(root) {
-  const index = await readIndex(root)
-  const rich = index.entries.filter(isRichDouyinEntry)
-  if (!rich.length) return { merged: 0, moved: [] }
-  const drop = new Set()
-  const moved = []
-  for (const e of index.entries) {
-    if (e.platform !== 'douyin' || isRichDouyinEntry(e)) continue
-    const target = rich.find((t) => isSameWork('douyin', t.source_url, e.source_url))
-    if (!target) continue
-    const dupDir = join(root, e.dir)
-    let meta = {}
-    try { meta = JSON.parse(await fs.readFile(join(dupDir, 'meta.json'), 'utf8')) } catch {}
-    const ids = [
-      ...(Array.isArray(meta.material_ids) ? meta.material_ids : []),
-      ...(Array.isArray(e.material_ids) ? e.material_ids : []),
-    ]
-    const uniqueIds = [...new Set(ids.map(String).filter(Boolean))]
-    let rawText = ''
-    try { rawText = await fs.readFile(join(dupDir, 'material.json'), 'utf8') } catch {}
-    if (uniqueIds.length || rawText) {
-      if (!uniqueIds.length) uniqueIds.push(e.id || `material-${Date.now()}`)
-      await mergeMaterialIntoEntry(root, target, uniqueIds, rawText)
-    }
-    try {
-      const destDir = join(root, '.merged', e.platform || 'douyin')
-      await fs.mkdir(destDir, { recursive: true })
-      let dest = join(destDir, e.folder_name || e.id || `entry-${moved.length + 1}`)
-      try { await fs.access(dest); dest = `${dest}-${Date.now()}` } catch {}
-      await fs.rename(dupDir, dest)
-      moved.push(dest)
-    } catch {}
-    drop.add(e)
+  const materials = join(dir, 'materials')
+  await fs.mkdir(materials, { recursive: true })
+  if (!(await fs.lstat(materials)).isDirectory()) throw new Error('invalid materials directory')
+  const copy = join(materials, materialId + '.json')
+  try {
+    await fs.writeFile(copy, raw, { flag: 'wx' })
+  } catch (err) {
+    if (err.code !== 'EEXIST' || !(await fs.lstat(copy)).isFile() ||
+        await fs.readFile(copy, 'utf8') !== raw) throw err
   }
-  if (drop.size) {
-    index.entries = index.entries.filter((e) => !drop.has(e))
-    await writeIndex(root, index)
-  }
-  return { merged: drop.size, moved }
+  meta.material_ids = [...new Set([...meta.material_ids, ...(entry.material_ids || []), materialId])]
+  if (!meta.files.includes('materials/')) meta.files.push('materials/')
+  const tmp = path + '.tmp-' + process.pid + '-' + Date.now()
+  await fs.writeFile(tmp, JSON.stringify(meta, null, 2) + '\n', { flag: 'wx' })
+  await fs.rename(tmp, path)
+  entry.material_ids = meta.material_ids
+  entry.files = meta.files
 }
 
 export async function existingFolderNames(root, platform, index) {
@@ -216,7 +158,6 @@ async function copyVisualResources(mat, entryDir) {
 }
 
 export async function syncFromEnvoy({ root, envoyHome, now = Date.now() }) {
-  try { await mergeSyncedDuplicates(root) } catch {}
   const index = await readIndex(root)
   const keys = new Set(index.entries.map((e) => String(e.key ?? '')))
   const materials = await scanMaterials(envoyHome)
@@ -249,11 +190,15 @@ export async function syncFromEnvoy({ root, envoyHome, now = Date.now() }) {
     }
     try {
       const platform = platformFor(mat)
-      const rich = index.entries.find((e) => e.platform === platform
-        && isRichDouyinEntry(e)
-        && isSameWork(platform, e.source_url, sourceUrl))
-      if (rich) {
-        await mergeMaterialIntoEntry(root, rich, [m.materialId], m.raw)
+      const id = platform === 'douyin' && douyinWorkId(sourceUrl)
+      const matches = id && index.entries.filter(e => e.platform === platform &&
+        e.source_url === sourceUrl && e.aweme_id === id && ['video', 'image_note'].includes(e.source_kind))
+      if (matches && matches.length === 1) {
+        if (matches[0].material_ids?.includes(m.materialId)) {
+          skippedExisting++
+          continue
+        }
+        await attachMaterial(root, matches[0], m)
         keys.add(key)
         merged++
         continue

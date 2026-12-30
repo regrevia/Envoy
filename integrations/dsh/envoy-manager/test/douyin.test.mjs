@@ -40,6 +40,11 @@ test('isDouyinUrl accepts douyin hosts and rejects others', () => {
   assert.equal(isDouyinUrl('https://www.douyin.com/video/123'), true)
   assert.equal(isDouyinUrl('https://example.com/x'), false)
   assert.equal(isDouyinUrl('not a url'), false)
+  for (const path of ['/video/123?comment_id=4', '/note/123?reply_id=5', '/user/abc']) {
+    const user = { role: 'user', content: 'https://www.douyin.com' + path }
+    const decision = { kind: 'enter', messages: [user] }
+    assert.equal(injectDouyinRouting(decision, decision), decision)
+  }
   assert.equal(isDouyinUrl('https://douyin.com.evil.example/x'), false)
 })
 

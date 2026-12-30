@@ -223,16 +223,20 @@ test('Envoy material copies merge into the rich Douyin image_note archive', asyn
   assert.equal(r.added, 0)
   assert.equal(r.merged, 1)
   const idx = await readIndex(root)
-  assert.equal(idx.entries.length, 1)
-  const target = idx.entries[0]
-  assert.equal(target.source_kind, 'image_note')
-  assert.ok(target.material_ids.includes('mat-old'))
-  assert.ok(target.material_ids.includes('mat-new'))
+  assert.equal(idx.entries.length, 2)
+  const target = idx.entries.find(e => e.id === meta.id)
+  assert.deepEqual(target.material_ids, ['mat-new'])
+  assert.deepEqual(JSON.parse(await readFile(join(oldDir, 'meta.json'), 'utf8')), oldMeta)
   const tmeta = JSON.parse(await readFile(join(dir, 'meta.json'), 'utf8'))
-  assert.ok(tmeta.material_ids.includes('mat-new'))
   assert.ok(tmeta.files.includes('materials/'))
-  assert.deepEqual(await readdir(join(root, 'douyin')), [folder])
-  assert.match((await readdir(join(root, '.merged', 'douyin'))).join(','), /4abd8ffa/)
+  assert.equal((await syncFromEnvoy({ root, envoyHome })).merged, 0)
+  await writeFile(join(dir, 'meta.json'), '{')
+  await writeFile(join(materials, 'mat-later.json'), JSON.stringify({
+    source_url: noteUrl, source_revision: 'later', expires_at: future,
+  }))
+  assert.equal((await syncFromEnvoy({ root, envoyHome })).failed.length, 1)
+  assert.equal(await readFile(join(dir, 'meta.json'), 'utf8'), '{')
+  assert.deepEqual((await readIndex(root)).entries, idx.entries)
 
   await rm(base, { recursive: true, force: true })
 })

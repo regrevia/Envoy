@@ -3,7 +3,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { readIndex, writeIndex, existingFolderNames, isInsideRoot } from './library.js'
+import { douyinWorkId, readIndex, writeIndex, existingFolderNames, isInsideRoot } from './library.js'
 import { buildFolderName, shortId } from './naming.js'
 import { detectBrowserChannel, normalizeBrowserChannel, profileDirName } from './browser.js'
 
@@ -113,7 +113,9 @@ export function isDouyinUrl(value) {
     const u = new URL(String(value || '').trim())
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
     const host = u.hostname.toLowerCase()
-    return host === 'douyin.com' || host.endsWith('.douyin.com')
+    if (['comment_id', 'reply_id'].some(key => u.searchParams.has(key))) return false
+    return host === 'v.douyin.com' || Boolean(douyinWorkId(u)) ||
+      (['douyin.com', 'www.douyin.com', 'm.douyin.com'].includes(host) && /^\d+$/.test(u.searchParams.get('modal_id')))
   } catch {
     return false
   }
@@ -224,11 +226,8 @@ export async function ingestWork({ workDir, detail, dataRoot, full = false }) {
   const index = await readIndex(dataRoot)
   const wantedKind = isNote ? 'image_note' : 'video'
   const existing = index.entries.find(
-    (e) => e.platform === 'douyin' && e.source_kind === wantedKind && (
-      e.source_url === sourceUrl
-      || String(e.source_url || '').includes(`/video/${awemeId}`)
-      || String(e.source_url || '').includes(`/note/${awemeId}`)
-    ),
+    (e) => e.platform === 'douyin' && e.source_kind === wantedKind &&
+      douyinWorkId(e.source_url) === awemeId,
   )
   if (existing) {
     let text = ''
@@ -397,7 +396,7 @@ export function douyinToolText(value, options = {}) {
 
 export async function runDouyinRead({ url, dataRoot, settings = {}, signal, full = false } = {}) {
   const link = String(url || '').trim()
-  if (!isDouyinUrl(link)) return { ok: false, error: '仅支持抖音链接（douyin.com / v.douyin.com 等）' }
+  if (!isDouyinUrl(link)) return { ok: false, error: '仅归档抖音作品，评论请用 envoy_read 原链接核对' }
   if (!dataRoot) return { ok: false, error: 'dataRoot 未配置' }
 
   let config

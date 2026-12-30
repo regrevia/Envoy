@@ -53,6 +53,13 @@ class NoteHtmlTest(unittest.TestCase):
         self.assertTrue(all("tplv-dy-water-v2" not in u for u in info["images"]))
         self.assertTrue(all("tplv-dy-aweme-images" in u for u in info["images"]))
 
+    def test_unrelated_targets_are_excluded(self):
+        for url in ("https://example.org/note/12", "https://www.douyin.com/note/12more",
+                    "https://www.douyin.com/?next=/note/12"):
+            self.assertEqual(digest.parse_douyin_url(url), (None, None))
+        self.assertEqual(digest.parse_note_page(NOTE_HTML.replace("p3.douyinpic.com", "example.org"))["images"], [])
+        self.assertEqual(digest.parse_note_page(NOTE_HTML.replace("dySwiperSlide", "other"))["images"], [])
+
     def test_parse_empty_page(self):
         info = digest.parse_note_page("")
         self.assertEqual(info["images"], [])

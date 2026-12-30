@@ -28,7 +28,7 @@ import subprocess
 import time
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, parse_qs
 
 from browser_ctx import launch_persistent, profile_path
 
@@ -67,11 +67,16 @@ def step(n, total, title):
 
 def parse_douyin_url(url):
     """Return (kind, aweme_id) for canonical or shared Douyin URLs."""
-    m = re.search(r"/note/(\d+)", url or "")
-    if m:
-        return "note", m.group(1)
-    m = re.search(r"/video/(\d+)", url or "") or re.search(r"modal_id=(\d+)", url or "")
-    return ("video", m.group(1)) if m else (None, None)
+    parsed = urlsplit(url or "")
+    if parsed.hostname not in ("www.douyin.com", "douyin.com", "m.douyin.com"):
+        return None, None
+    match = re.fullmatch(r"/(note|video)/([0-9]+)/?", parsed.path)
+    if match:
+        return match.groups()
+    ids = parse_qs(parsed.query).get("modal_id", [])
+    if len(ids) == 1 and re.fullmatch("[0-9]+", ids[0]):
+        return "video", ids[0]
+    return None, None
 
 
 def resolve_url(url):
@@ -91,8 +96,11 @@ def resolve_url(url):
     except Exception:
         final = ""
     kind, aweme_id = parse_douyin_url(final)
+    original_kind, original_id = parse_douyin_url(url)
+    if original_id and aweme_id and original_id != aweme_id:
+        raise SystemExit("跳转后作品 ID 不符，已停止读取")
     if not kind:
-        kind, aweme_id = parse_douyin_url(url)
+        kind, aweme_id = original_kind, original_id
     return final, aweme_id, kind
 
 
@@ -130,9 +138,8 @@ def fetch_detail(url, wait, aweme_id=None):
         ctx = launch_persistent(
             p,
             PROFILE,
-            headless=False,
+            headless=True,
             viewport={"width": 1366, "height": 900},
-            maximized=True,
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
@@ -220,7 +227,10 @@ class _NotePageParser(HTMLParser):
         if not any(m in url for m in NOTE_IMAGE_MARKERS):
             return
         current = next((rec for rec in reversed(self._stack) if rec is not None), None)
-        if current is not None and not current[1]:
+        parsed = urlsplit(url)
+        if current is None or parsed.scheme != "https" or not (parsed.hostname or "").endswith(".douyinpic.com"):
+            return
+        if not current[1]:
             current[1] = url
         if url not in self.images:
             self.images.append(url)
@@ -272,21 +282,21 @@ def capture_note_page(url, wait=20.0):
     from playwright.sync_api import sync_playwright
 
     html = ""
-    final_url = url
+    final_url = ""
     info = None
     with sync_playwright() as p:
         ctx = launch_persistent(
             p,
             PROFILE,
-            headless=False,
+            headless=True,
             viewport={"width": 1366, "height": 900},
-            maximized=True,
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=60000)
-        except Exception as e:
-            log("   note goto warning: %s" % e)
+        except Exception:
+            ctx.close()
+            raise SystemExit("图文页面未能打开，已停止读取")
         deadline = time.time() + max(4.0, min(float(wait or 0), 40.0))
         while True:
             time.sleep(1.0)
@@ -302,7 +312,7 @@ def capture_note_page(url, wait=20.0):
             if time.time() >= deadline:
                 break
         try:
-            final_url = page.url or url
+            final_url = page.url
         except Exception:
             pass
         ctx.close()
@@ -321,8 +331,8 @@ def download_note_images(urls, dst_dir):
         ext = next((e for e in (".webp", ".jpg", ".jpeg", ".png") if e in lower), ".img")
         name = "%02d%s" % (i, ext)
         dst = os.path.join(dst_dir, name)
-        subprocess.run(
-            [CURL, "-f", "-s", "-L", "-H", "User-Agent: " + UA,
+        transfer = subprocess.run(
+            [CURL, "-f", "-s", "--globoff", "-H", "User-Agent: " + UA,
              "-H", "Referer: https://www.douyin.com/",
              "-o", dst, "--max-time", "180", u],
             capture_output=True)
@@ -330,7 +340,7 @@ def download_note_images(urls, dst_dir):
         try:
             with open(dst, "rb") as f:
                 head = f.read(16)
-            ok = os.path.getsize(dst) > 1024 and (
+            ok = transfer.returncode == 0 and os.path.getsize(dst) > 1024 and (
                 head.startswith(b"\xff\xd8") or head.startswith(b"\x89PNG")
                 or (head[:4] == b"RIFF" and head[8:12] == b"WEBP"))
         except Exception:
@@ -346,15 +356,14 @@ def download_note_images(urls, dst_dir):
     return files
 
 
-def run_note_flow(a, note_url, aweme_id, t_all=None, prefetched=None):
+def run_note_flow(a, note_url, aweme_id, t_all=None):
     """Image-post pipeline: page HTML -> clean gallery URLs -> download."""
     t_all = t_all or time.time()
-    step(1, 3, "读取图文帖页面（会弹出 Edge 窗口）")
+    step(1, 3, "读取图文帖页面（后台只读）")
     log("   图文URL  : %s" % note_url)
-    if prefetched:
-        info, html = prefetched
-    else:
-        info, html = capture_note_page(note_url, a.wait)
+    info, html = capture_note_page(note_url, a.wait)
+    if parse_douyin_url(info.get("final_url")) != ("note", aweme_id):
+        raise SystemExit("图文页面与目标不符，可能需要登录或验证，已停止读取")
     images = info["images"]
     total = info["total_count"] or len(images)
     log("   标题     : %s" % (info["title"] or ""))
@@ -366,7 +375,7 @@ def run_note_flow(a, note_url, aweme_id, t_all=None, prefetched=None):
             "可能原因：页面没加载完、需要登录/验证、或作品已删除。")
 
     work = os.path.join(a.out, "dy-" + aweme_id)
-    os.makedirs(work, exist_ok=True)
+    os.makedirs(work, exist_ok=False)
     if html:
         Path(os.path.join(work, "page.html")).write_text(html, encoding="utf-8")
     step(2, 3, "下载无水印原图")
@@ -485,27 +494,18 @@ def main():
         log("   短链 -> %s（图文帖）" % target)
         run_note_flow(a, target, aweme_id_hint, t_all)
         return
-    step(1, 5, "解析链接 + 抓取视频元数据（会弹出 Edge 窗口）")
+    step(1, 5, "解析链接 + 抓取视频元数据（后台只读）")
     if aweme_id_hint:
         target = "https://www.douyin.com/video/" + aweme_id_hint
         log("   短链 -> %s" % target)
     else:
         target = a.url
         log("   未能解析短链，直接用原链接")
-    try:
-        t0_perf = time.perf_counter()
-        detail = fetch_detail(target, a.wait, aweme_id_hint)
-        timings["fetch_detail_s"] = round(time.perf_counter() - t0_perf, 3)
-    except SystemExit:
-        if not aweme_id_hint:
-            raise
-        note_url = "https://www.douyin.com/note/" + aweme_id_hint
-        log("   视频详情获取失败，尝试按图文帖读取：%s" % note_url)
-        info, _html = capture_note_page(note_url, a.wait)
-        if not info["images"]:
-            raise
-        run_note_flow(a, note_url, aweme_id_hint, t_all, prefetched=(info, _html))
-        return
+    t0_perf = time.perf_counter()
+    detail = fetch_detail(target, a.wait, aweme_id_hint)
+    timings["fetch_detail_s"] = round(time.perf_counter() - t0_perf, 3)
+    if aweme_id_hint and str(detail.get("aweme_id")) != aweme_id_hint:
+        raise SystemExit("返回的作品 ID 不符，已停止读取")
     aweme_id = detail["aweme_id"]
     dur = detail["video"].get("duration", 0) / 1000.0
     desc = (detail.get("desc") or "").replace("\n", " ")[:80]

@@ -46,7 +46,7 @@ function isRoutingMessage(message) {
 
 export function buildDouyinRoutingText(douyinUrls, otherUrls = []) {
   const lines = [LINK_ROUTING_MARKER]
-  lines.push('本轮的抖音链接请用 `douyin_read` 工具读取（不要用 `mcp__envoy__envoy_read`）：')
+  lines.push('仅在需要归档作品时用 `douyin_read`，定位评论请用 `mcp__envoy__envoy_read` 保留原链接和评论 ID。')
   for (const u of douyinUrls) lines.push('- ' + u)
   lines.push('`douyin_read` 会返回转写并自动归档到 Envoy 数据管理库（公开视频无需登录）。')
   if (otherUrls.length) {
