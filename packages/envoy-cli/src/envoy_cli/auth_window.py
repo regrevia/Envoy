@@ -9,10 +9,10 @@ headless check decides whether the original link is readable now.
 from __future__ import annotations
 
 import time
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import authflow
-from .browser import browser_profile_dir, harden_context, persistent_context_kwargs
+from .browser import browser_profile_dir, harden_context, persistent_context_kwargs, work_page
 from .media import interprocess_file_lock
 
 # A site only sets these once a person is actually signed in; their presence in
@@ -172,7 +172,7 @@ def open_login_window(
             )
             harden_context(context)
             try:
-                page = context.pages[0] if context.pages else context.new_page()
+                page = work_page(context)
                 try:
                     page.goto(source_url, wait_until="domcontentloaded", timeout=45000)
                 except Exception:
@@ -182,7 +182,7 @@ def open_login_window(
                 while time.monotonic() < deadline:
                     pages = list(context.pages)
                     pages_seen = max(pages_seen, len(pages))
-                    if not pages:
+                    if page not in pages:
                         timed_out = False
                         break
                     time.sleep(1.0)
@@ -243,6 +243,7 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
             page = browser.read_page(
                 source_url,
                 max_work_seconds=max(1, int(timeout_ms / 1000)),
+                allow_visible=False,
             )
     except browser.BrowserRuntimeUnavailable:
         return {
@@ -307,7 +308,33 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
     from .reader import _challenge_suggests_marketplace_block
 
     marketplace_blocked = _challenge_suggests_marketplace_block(page.url, title, text)
-    page_matches = not login_route and not redirected_to_homepage and not marketplace_blocked
+    from . import comments
+    from .platforms import is_creator_review
+
+    mismatch = None
+    locator = comments.target(source_url)
+    if locator is not None:
+        if not locator or not comments.same_work(page.url, locator):
+            mismatch = "target_mismatch"
+        elif "comment_id" in locator:
+            _, failure = comments.match_target(page.comments, locator)
+            if failure:
+                mismatch = failure[0]
+        elif not any(row.get("text") for row in page.comments) and not (
+            locator["platform"] == "douyin" and comments.discussion_excerpt(text)
+        ):
+            mismatch = "not_visible"
+    elif original.hostname in {"www.douyin.com", "douyin.com", "m.douyin.com", "anchor.douyin.com"}:
+        query, final = parse_qs(original.query, keep_blank_values=True), parse_qs(landed.query, keep_blank_values=True)
+        if ((original.hostname or "").removeprefix("www.") != (landed.hostname or "").removeprefix("www.")
+                or original.path.rstrip("/") != landed.path.rstrip("/")
+                or any(query.get(k) != final.get(k) for k in
+                       ("account_id", "session_id", "room_id", "aweme_id", "modal_id"))):
+            mismatch = "target_mismatch"
+        elif is_creator_review(source_url):
+            # The visible route alone cannot establish the active creator account.
+            mismatch = "account_unverified"
+    page_matches = not (login_route or redirected_to_homepage or marketplace_blocked or mismatch)
     media_access = page_matches and bool(media_urls)
     headless_reusable = page_matches and (
         media_access or (bool(text.strip()) and not looks_like_login)
@@ -326,6 +353,8 @@ def verify_source(source_url: str, *, timeout_ms: int = 45000) -> dict:
         reason = "redirected_to_homepage"
     elif looks_like_login:
         reason = "still_behind_login"
+    elif mismatch:
+        reason = mismatch
     else:
         reason = "empty_content"
     return {

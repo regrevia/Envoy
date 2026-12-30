@@ -103,6 +103,11 @@ _JD_HOSTS = {
 _JD_HOST_SUFFIXES = (".jd.com", ".jd.hk")
 
 
+def is_creator_review(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.hostname == "anchor.douyin.com" and parsed.path.rstrip("/") == "/anchor/review"
+
+
 def classify_public_url(value: str) -> str:
     parsed = urlparse(str(value or "").strip())
     host = (parsed.hostname or "").lower()

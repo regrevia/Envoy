@@ -202,3 +202,156 @@ def test_damaged_scan_index_is_rebuilt(tmp_path, monkeypatch):
         rebuilt = replay_plan.plan(request)
         assert not rebuilt["scan_cache_hit"] and rebuilt["windows"] == reference["windows"]
         assert replay_plan.plan(request)["scan_cache_hit"]
+
+
+def test_offline_intent_and_scoped_review(tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("planning must not fetch sources")
+    monkeypatch.setattr("socket.getaddrinfo", unexpected)
+    plan = replay_plan.plan({"url": "https://anchor.douyin.com/anchor/review"})
+    assert plan["kind"] == "creator_review" and plan["support"] == "export_only"
+    assert replay_plan.plan({"url": "https://www.douyin.com/video/123?comment_id=42"})["kind"] == "comment"
+    path = tmp_path / "sessions.json"
+    fields = {"start": "2026-12-30T23:57:00+08:00", "duration_seconds": 3600, "entries_search": 0,
+              "entries_share": 32, "entries_user_name": "hidden", "replay": "unavailable"}
+    export(path, [{"id": "b", "fields": dict(fields, start="2026-12-31T00:00:00+08:00")},
+                  {"id": "a", "fields": fields}])
+    options = {"scope": "room-1/day-1", "from": "2026-12-30T00:00:00+08:00",
+               "until": "2026-12-31T00:00:00+08:00"}
+    req = {"path": str(path), "creator_review": options}
+    summary = replay_plan.plan(req)["sessions"]
+    assert [r["id"] for r in summary] == ["a"]
+    assert "entries_by_channel" not in summary[0]
+    options.update(session_id="a", recording_start="2026-12-30T15:56:00Z")
+    row = replay_plan.plan(req)["sessions"][0]
+    assert row["session_start_in_recording_seconds"] == 60
+    assert row["entries_by_channel"]["search"] == 0 and row["entries_by_channel"]["share"] == 32
+    assert row["entries_by_channel"]["profile"] is None and "hidden" not in str(row)
+    options.update(session_id="b")
+    assert replay_plan.plan(req)["result"] == "not_found"
+
+
+def test_public_snapshot_conditional_restart_and_failure(tmp_path, monkeypatch):
+    import httpx
+    from envoy_cli import reader
+    from envoy_cli import local_watch
+
+    monkeypatch.setattr(local_watch, "cache_dir", lambda _: tmp_path)
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda url, _: url.startswith("https://example.org/"))
+    source = {"url": "https://example.org/feed.json", "scope": "room"}
+    payload = {"schema": "envoy.snapshot/1", "scope": "room", "complete": True,
+               "status": "ok", "count": 1, "records": [{"id": "a", "fields": {"views": 1}}]}
+    codes = iter([200, 200, 304, 401, 403, 429, 302, 503, 200, 200, 200])
+    seen = []
+    def handle(request):
+        assert not request.headers.get("cookie") and not request.headers.get("authorization")
+        seen.append(request.headers.get("if-none-match"))
+        code = next(codes)
+        if code != 200:
+            return httpx.Response(code)
+        return httpx.Response(200, json=payload, headers={"etag": f'"v{len(seen)}"'})
+    client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handle), **kw))
+    with pytest.raises(ValueError):
+        watch(dict(source, url="https://localhost/feed"))
+    with pytest.raises(ValueError):
+        watch(dict(source, url="https://example.org/feed?q=1"))
+    with pytest.raises(ValueError):
+        watch(dict(source, scope="other"))
+    first = watch(source)
+    request = dict(source, cursor=first["next_cursor"])
+    same = watch(request)
+    assert not same["events"] and same["bytes"] == 0 and same["next_cursor"] == first["next_cursor"]
+    assert seen == [None, None, '"v2"']
+    for status in (401, 403, 429, 302, 503):
+        with pytest.raises(ValueError, match=str(status)):
+            watch(request)
+    payload["complete"] = False
+    with pytest.raises(ValueError):
+        watch(request)
+    payload["complete"] = True
+    payload["records"][0]["fields"]["views"] = 2
+    result = watch(request)
+    assert result["events"][0]["changes"] == {"views": 2}
+    assert result["events"] == watch(request)["events"]
+    assert "example.org" not in "".join(item.read_text() for item in tmp_path.glob("*.json"))
+
+
+def test_jsonl_suppresses_unchanged_and_stops_on_incomplete(tmp_path, monkeypatch, capsys):
+    from envoy_cli import local_watch
+    path = tmp_path / "export.json"
+    rows = [{"id": "a", "fields": {"views": 1}}]
+    export(path, rows)
+    elapsed = 0
+    def tick(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        if elapsed == 2:
+            rows[0]["fields"]["views"] = 7
+            export(path, rows)
+        if elapsed == 3:
+            export(path, rows, complete=False)
+    from types import SimpleNamespace
+    monkeypatch.setattr(local_watch, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=tick))
+    req = {"path": str(path), "interval_seconds": 1, "max_work_seconds": 5}
+    assert cli.main(["watch", "--jsonl", "--request-json", "-"], stdin=json.dumps(req)) == 2
+    baseline, delta, blocked = map(json.loads, capsys.readouterr().out.splitlines())
+    assert baseline["baseline"] and delta["event"]["changes"] == {"views": 7} and delta["next_cursor"]
+    assert blocked["result"] == "blocked" and "next_cursor" not in blocked
+
+
+def test_review_table_requires_account_and_does_not_execute_or_expose_page(tmp_path):
+    path = tmp_path / "review.html"
+    options = {"scope": "room-A/day"}
+    req = {"path": str(path), "creator_review": options}
+    table = """<table><caption>room-A/day</caption><tr><th>场次ID</th><th>开播时间</th>
+    <th>时长(秒)</th><th>回放</th><th>搜索进房人次</th><th>观众</th></tr>
+    <tr><td>session1</td><td>2026-12-30T23:45:00+08:00</td><td>1800</td><td>无回放</td>
+    <td>17</td><td>excluded</td></tr></table><script>throw 'excluded'</script>"""
+    path.write_text(table, encoding="utf8")
+    summary = replay_plan.plan(req)
+    assert summary["result"] == "ready" and "excluded" not in str(summary)
+    assert "entries_by_channel" not in summary["sessions"][0]
+    options["session_id"] = "session1"
+    row = replay_plan.plan(req)["sessions"][0]
+    assert row["entries_by_channel"]["search"] == 17 and row["replay"] == "unavailable"
+    path.write_text(table.replace("room-A", "room-B"), encoding="utf8")
+    with pytest.raises(ValueError, match="scope"):
+        replay_plan.plan(req)
+    for html, status in [("<title>安全验证</title>", "challenge_required"), ("无权查看", "permission_denied"),
+                         ("<body></body>", "unsupported"), (table.replace("场次ID", "编号"), "unsupported")]:
+        path.write_text(html, encoding="utf8")
+        result = replay_plan.plan(req)
+        assert result["result"] == status and not result["sessions"]
+
+
+def test_http_timeout_and_unsolicited_304_never_create_baseline(monkeypatch, capsys):
+    import httpx
+    from envoy_cli import reader
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    client = httpx.Client
+    def handle(request):
+        if request.url.path == "/slow":
+            raise httpx.ReadTimeout("private error text")
+        if request.url.path == "/busy":
+            return httpx.Response(429, headers={"Retry-After": "75"})
+        return httpx.Response(304)
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handle), **kw))
+    for path in ("slow", "busy", "bad"):
+        req = {"url": f"https://example.org/{path}", "scope": "room", "max_work_seconds": 1}
+        assert cli.main(["watch", "--jsonl", "--request-json", "-"], stdin=json.dumps(req)) == 2
+        result = json.loads(capsys.readouterr().out)
+        assert result["result"] == "blocked" and "next_cursor" not in result
+        assert "private error text" not in result["error"]
+        if path == "busy":
+            assert "75 seconds" in result["error"]
+
+
+def test_dashboard_never_enters_generic_browser_capture(monkeypatch):
+    from envoy_cli import reader
+
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: pytest.fail("opened dashboard"))
+    response = reader.read_public_page(reader.ReadRequest(
+        request_id="dashboard", source={"url": "https://anchor.douyin.com/anchor/review"}))
+    assert response.result == reader.ReadResult.BLOCKED and not response.blocks
+    assert response.errors[0].details["support"] == "export_only"

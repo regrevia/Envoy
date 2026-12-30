@@ -231,6 +231,7 @@ def create_auth_action(
             and existing.get("host") == host
             and existing.get("source_url") == str(source_url)
             and existing.get("purpose") == purpose
+            and existing.get("allow_visible", True) == bool(allow_visible)
         ):
             return existing
     action_id = "auth-" + secrets.token_hex(8)
@@ -275,7 +276,7 @@ def load_auth_action(action_id: str) -> dict | None:
             _write(path, payload)
         except OSError:
             pass
-    if payload.get("status") in {"pending", "verifying"} and float(
+    if payload.get("status") in {"pending", "verifying", "ok", "failed"} and float(
         payload.get("expires_at") or 0
     ) <= _now():
         payload["status"] = "expired"
@@ -315,12 +316,15 @@ def resolve_resume_token(token: str) -> dict | None:
     if not token:
         return None
     for action in list_auth_actions():
-        if action.get("resume_token") == token:
+        if action.get("resume_token") == token and action.get("status") not in {"canceled", "expired"}:
             return action
     return None
 
 
 def record_verification(action_id: str, verification: dict) -> dict | None:
+    action = load_auth_action(action_id)
+    if not action or action.get("status") in {"canceled", "expired"}:
+        return action
     verification = dict(verification or {})
     verification["checked_at"] = _iso()
     usable = bool(verification.get("page_access")) and bool(

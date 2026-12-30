@@ -91,3 +91,33 @@ echo '{"path":"minutes.json","cursor":"替换为上次的 next_cursor"}' | envoy
 文件采用上文的 `envoy.snapshot/1`。scope 必须和导出时的账号及日期范围一致。每条记录用匿名场次 ID，fields 需有带时区的 start、正整数 duration_seconds，可选 replay（available、unavailable 或 unknown）。一次最多列出 100 场。在 creator_review 内指定 session_id 才读进房人次 entries、观看人数 viewers、新增关注人数 new_followers 和平均停留整秒 average_stay_seconds。缺失指标返回 null。导出状态 challenge_required、permission_denied 或 unsupported 会停止读取。
 
 普通 JSON 文件检查另返回 watch_available，表示当前文件是否符合完整快照要求。分钟报表 report 可传非负 clock_error_seconds 表示用户估计的时钟偏差，未校准时留空。候选卡的 missing_metrics 标明缺失指标。
+
+## 选择来源与场次
+
+把 `{"url":"https://anchor.douyin.com/anchor/review"}` 传给 `envoy plan --request-json -` 可离线判断入口。返回 `export_only` 时请在官网确认账号，提供授权脱敏导出。仅打开后台网址无法核实账号，复检会报告 `account_unverified`。
+
+```json
+{"path":"sessions.json","creator_review":{"scope":"room-1/2026-12-16","from":"2026-12-16T00:00:00+08:00","until":"2026-12-17T00:00:00+08:00","session_id":"a","recording_start":"2026-12-16T19:58:30+08:00"}}
+```
+
+按开播时刻筛选，包含起点、不含终点。去掉 `session_id` 和 `recording_start` 即可只列场次。选定场次后，`entries_recommendation`、`entries_following`、`entries_search`、`entries_profile`、`entries_share`、`entries_other` 均按进房人次返回，缺项保留 null。`session_start_in_recording_seconds` 为开播时间减去录像起点，负值表示开播时录像尚未开始。断流时仍需分段校准。
+
+也可提供 UTF-8 本地 HTML 导出，最多 50 行，仅提取一张表。下例为支持的脱敏格式，不保证平台原始页面采用相同结构。表格标题须与 scope 一致。空壳、改版、权限不足、验证页均不会推断为零场次。
+
+```html
+<table><caption>room-1/2026-12-16</caption>
+<tr><th>场次ID</th><th>开播时间</th><th>时长(秒)</th><th>回放</th><th>搜索进房人次</th></tr>
+<tr><td>a</td><td>2026-12-16T20:00:00+08:00</td><td>3600</td><td>无回放</td><td>17</td></tr>
+</table>
+```
+
+## 公开快照与限时轮询
+
+仅在用户明确要求且站点允许时使用。将示例域名替换成提供上述 `envoy.snapshot/1` 格式的公开 HTTPS 地址。服务须返回未压缩的 `application/json`。不支持跳转、查询参数、登录或私有地址。首次建立基线后，将返回的游标作为 `cursor` 传回。检查点包含字段哈希和公开 HTTP 校验头。304 表示服务器确认快照未变，`checked_at` 是本次检查的 Unix 秒数，不能据此推断上游数据生成时间。
+
+```sh
+echo '{"url":"https://example.org/snapshot.json","scope":"room-1/day-1"}' | envoy watch --once --request-json -
+echo '{"path":"minutes.json","interval_seconds":2,"max_work_seconds":60}' | envoy watch --jsonl --request-json -
+```
+
+限时模式默认运行预算 60 秒，最多 3600 秒。本地间隔至少 1 秒，公开快照至少 30 秒。未传游标时先打印基线，每项变更单独一行，无变化时静默。整批最后一行才有下一游标，消费端应按 event_id 去重并在整批处理完后保存。失败时停止并保留旧游标。按 Ctrl+C 可取消。没有后台守护进程或实时推送。

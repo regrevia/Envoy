@@ -267,6 +267,11 @@ Use direct detail links. These patterns have browser fixture coverage only.
 | Profile or collection | Discover visible works, then read selected items. |
 | Live or replay | No live capture. Read a published replay as a video if available. |
 
+For discussion summaries append `#comments` to a Douyin detail or short link.
+An unnumbered `visible_excerpt` is only an excerpt of the discussion. Do not
+infer reply relationships, counts or identities from order. Never draft a
+reply to an unverified target. Keep explicit comment and reply IDs intact.
+
 With no locator, a work alone cannot identify a comment. Ask for the text or a screenshot. Never infer deletion from missing content.
 
 For Chinese ASR, the optional subtitle extra and a working OCR backend enable burned-in subtitle checks. Inspect burned_subtitle_crosscheck.diff for original and revised lines. An explicit OCR profile allows a video fetch for an audio-only download within the remaining budget.
@@ -283,9 +288,20 @@ timezone-aware `start`, `end` and `source_seconds`. Counts cover full minutes.
 Never attribute an interaction to an individual or infer causality.
 
 `envoy watch --once --request-json -` takes `path` and optional `cursor`.
-Use complete local JSON exports only. A minimal export is
+For an explicitly requested public JSON endpoint use `url` and `scope` instead
+of `path`. Never use private URLs or credentials. HTTP 304 indicates unchanged
+content. Poll only when permitted. `watch --jsonl` runs for at most 3600 seconds,
+prints one baseline and then one line per change. Save a batch cursor only after
+delivering every event. Stop on access errors. A minimal export is
 `{"schema":"envoy.snapshot/1","scope":"account/session","status":"ok","complete":true,"count":1,"records":[{"id":"m1","fields":{"minute":"2026-12-17T00:00:00Z","comments":3}}]}`.
 Keep scope stable and exclude private identifiers and raw chat content.
 Acknowledge delivery by storing `next_cursor` only after processing the result.
 On a blocked check retain the old cursor. A local export does not establish
 live site status. These commands require CLI access and are optional.
+
+
+For a creator review, supply a local `path` and `creator_review` with the
+authorized `scope`. Optional `from` and `until` bound start times, end exclusive.
+Select a `session_id` before requesting channel visits or aligning an offset-aware
+`recording_start`. HTML table samples are limited to exported rows. An accessible
+dashboard URL does not prove the account identity. Stop on `account_unverified`.

@@ -50,6 +50,7 @@ from .platforms import (
     classify_public_url,
     extract_xhs_note_images,
     is_collection_url,
+    is_creator_review,
     is_marketplace_page,
     is_platform_page,
 )
@@ -11706,6 +11707,13 @@ def _unverified_douyin_share(request):
 @_serialize_read_request
 def _read_public_page_once(request: ReadRequest) -> ReadResponse:
     dns_cache: dict[str, str] = {}
+    if is_creator_review(request.source.url):
+        return _blocked(
+            request, ErrorCode.UNSUPPORTED_SOURCE,
+            "Creator dashboard identity cannot be verified. Confirm the account on the official site "
+            "and use envoy plan with an authorized anonymized session export.",
+            details={"reader": "creator_review", "support": "export_only", "foreground_fallback": False},
+        )
     source_url = _resolve_short_video_url(request.source.url, dns_cache)
     browser_snapshot = None
     browser_snapshot_for_video = False
@@ -11756,10 +11764,7 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
             r"/(?:video|note)/[0-9]+/?", target.path
         ):
             return _unverified_douyin_share(request)
-    locator = comments.target(source_url)
-    original = comments.target(request.source.url)
-    if original is not None and original != locator:
-        locator = {}
+    locator = comments.resolved_target(request.source.url, source_url)
     if locator is not None:
         return comments.read_comment(request, locator, dns_cache)
     source_path = urlparse(source_url).path.lower()
@@ -12550,6 +12555,10 @@ def _read_public_page_once(request: ReadRequest) -> ReadResponse:
                 parser.video_urls = []
                 browser_snapshot_for_video = False
             else:
+                # A related-work rail can contain unrelated durations and captions.
+                if "发布时间：" in text:
+                    before, marker, after = text.partition("发布时间：")
+                    text = before + marker + re.split(r"(?m)^相关推荐$", after, maxsplit=1)[0].rstrip()
                 parser.images, image_note_total = extract_douyin_note_gallery(
                     html,
                     final_url,

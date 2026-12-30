@@ -1151,6 +1151,14 @@ def _dismiss_overlays(page) -> int:
 _dismiss_login_overlays = _dismiss_overlays
 
 
+def work_page(context):
+    """Never repurpose a restored work tab from the isolated profile."""
+    pages = list(context.pages)
+    if len(pages) == 1 and pages[0].url == "about:blank":
+        return pages[0]
+    return context.new_page()
+
+
 def _close_extra_pages(context, keep_page) -> int:
     """Close popups a page opened in a new tab; they never show useful content."""
 
@@ -1163,6 +1171,8 @@ def _close_extra_pages(context, keep_page) -> int:
         if candidate is keep_page:
             continue
         try:
+            if candidate.opener() is not keep_page:
+                continue
             candidate.close()
             closed += 1
         except Exception:
@@ -1614,7 +1624,7 @@ def read_page(
                 last_error = exc
                 continue
             try:
-                page = context.pages[0] if context.pages else context.new_page()
+                page = work_page(context)
                 _watch_for_popups(context, page)
                 _install_media_capture(page)
                 _navigate(context, page, source_url, dns_cache, timeout_ms)
@@ -1710,7 +1720,7 @@ def read_page(
 
         context = launch(headless=False, proxy_server=challenge_proxy)
         try:
-            page = context.pages[0] if context.pages else context.new_page()
+            page = work_page(context)
             _install_media_capture(page)
             _navigate(
                 context,

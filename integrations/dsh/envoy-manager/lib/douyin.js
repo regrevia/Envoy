@@ -113,6 +113,7 @@ export function isDouyinUrl(value) {
     const u = new URL(String(value || '').trim())
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
     const host = u.hostname.toLowerCase()
+    if (u.hash === '#comments') return false
     if (['comment_id', 'reply_id'].some(key => u.searchParams.has(key))) return false
     return host === 'v.douyin.com' || Boolean(douyinWorkId(u)) ||
       (['douyin.com', 'www.douyin.com', 'm.douyin.com'].includes(host) && /^\d+$/.test(u.searchParams.get('modal_id')))

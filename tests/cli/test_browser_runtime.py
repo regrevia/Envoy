@@ -395,6 +395,7 @@ def test_popup_tab_is_closed_and_does_not_become_the_read_result(tmp_path):
         context = original_launch(user_data_dir, **kwargs)
         popup = FakePage("只存在于弹窗里的替代正文")
         popup.context = context
+        popup.opener = lambda: context.page
         popup.chromium = chromium
         popup.closed = False
         context.extra_pages.append(popup)
@@ -427,7 +428,14 @@ def test_close_extra_pages_never_closes_the_main_page():
     popup = FakePage("popup")
     popup.closed = False
 
-    closed = browser._close_extra_pages(Context([main, popup]), main)
+    popup.opener = lambda: main
+    user = FakePage("unrelated")
+    user.opener = lambda: None
+    context = Context([user, main, popup])
+    context.new_page = lambda: FakePage("new")
+    assert browser.work_page(context) not in context.pages
+    closed = browser._close_extra_pages(context, main)
+    assert not user.closed
 
     assert closed == 1
     assert popup.closed is True

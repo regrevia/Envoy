@@ -114,6 +114,28 @@ def _usable_scan(scan, use_report):
 
 
 def plan(request):
+    if "url" in request:
+        from urllib.parse import parse_qsl, urlparse
+        from .platforms import classify_public_url, is_creator_review
+        from .comments import target
+        from .reader import _is_sensitive_query_key
+
+        url = request["url"]
+        if set(request) != {"url"} or not isinstance(url, str):
+            raise ValueError("Provide one URL for offline planning")
+        parsed = urlparse(url)
+        if (parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username is not None
+                or any(_is_sensitive_query_key(k) for k, _ in parse_qsl(parsed.query, keep_blank_values=True))):
+            raise ValueError("Expected a public URL without credentials")
+        review = is_creator_review(url)
+        locator = target(url)
+        kind = "creator_review" if review else "comment" if locator is not None else classify_public_url(url)
+        return {"result": "ready", "kind": kind, "network": False, "cost": "unknown",
+                "authorization": "required" if review else "unknown",
+                "read_method": "local_export" if review else None if locator == {} else "envoy_read",
+                "support": "export_only" if review else "ambiguous" if locator == {} else "unknown",
+                "watch_available": False, "snapshot_check": "unknown" if parsed.scheme == "https" else None}
+
     if "creator_review" in request:
         from .replay_metrics import review_sessions
 

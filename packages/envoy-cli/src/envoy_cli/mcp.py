@@ -2658,7 +2658,9 @@ def _finish_auth_verification(payload: dict) -> dict:
         browser.reset_profile_cookie_cache()
         verification = auth_window.verify_source(source_url)
         if verification.get("reason") != "verification_timeout":
-            authflow.record_verification(action_id, verification)
+            recorded = authflow.record_verification(action_id, verification)
+            if recorded and recorded.get("status") in {"expired", "canceled"}:
+                verification = {"reason": recorded["status"], "headless_reusable": False, "page_access": False}
     verified = bool(verification and verification.get("page_access") and verification.get("headless_reusable"))
     timed_out = bool(verification and verification.get("reason") == "verification_timeout")
     payload.pop("screen_path", None)
@@ -2672,6 +2674,8 @@ def _finish_auth_verification(payload: dict) -> dict:
             if verified else "The original link could not be verified. Check the verification reason."
         ),
     )
+    if verification and verification.get("reason") == "account_unverified":
+        payload["instruction"] = "Confirm the account on the official page and supply an authorized anonymized export."
     if timed_out:
         payload["instruction"] = "Verification timed out. Call envoy_auth status to try verification again."
     return payload
@@ -2766,7 +2770,9 @@ def _auth_payload(arguments: dict) -> dict:
             return payload
         if result.get("status") == "failed":
             payload["result"] = "blocked"
-            if result.get("reason_code") == "profile_busy" or str(result.get("reason") or "").startswith("profile_busy:"):
+            if result.get("reason_code") == "background_only":
+                payload["instruction"] = "Keep this task paused. Do not open a window or fall back to desktop control."
+            elif result.get("reason_code") == "profile_busy" or str(result.get("reason") or "").startswith("profile_busy:"):
                 payload["reason_code"] = "profile_busy"
                 payload["instruction"] = (
                     "Another browser is using the Envoy profile. If its sign-in window is open, "
@@ -2808,6 +2814,10 @@ def _auth_payload(arguments: dict) -> dict:
                 else "there are no pending sign-in actions"
             )
             return payload
+        from . import authflow
+        if url and url != (authflow.load_auth_action(action_id) or {}).get("source_url"):
+            return {**payload, "result": "blocked", "status": "target_mismatch",
+                    "instruction": "Use the action_id associated with the original source."}
         result = auth_session.status(action_id)
         payload.update(result)
         payload["secret_handling"] = _secret_handling(result)

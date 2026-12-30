@@ -1,10 +1,11 @@
-"""One offline comparison. The caller acknowledges delivery by retaining next_cursor."""
+"""Bounded snapshot comparison. The caller acknowledges delivery by retaining next_cursor."""
 
 import hashlib
 import json
 import math
 from pathlib import Path
 import re
+import time
 
 from . import collections, storage
 
@@ -41,6 +42,10 @@ def snapshot(path, *, review_scope=None):
         raw = handle.read(8_388_609)
     if len(raw) > 8_388_608 or stamp(path) != before:
         raise ValueError("Snapshot is changing or exceeds 8 MiB")
+    return _decode(raw, str(path), review_scope)
+
+
+def _decode(raw, identity, review_scope=None):
     data = json.loads(raw, object_pairs_hook=_unique)
     if review_scope is not None:
         if (not isinstance(data, dict) or data.get("schema") != "envoy.snapshot/1"
@@ -68,7 +73,7 @@ def snapshot(path, *, review_scope=None):
             if isinstance(value, (dict, list)) or isinstance(value, float) and not math.isfinite(value):
                 raise ValueError("Snapshot fields must be scalar values")
         records[key] = fields
-    return digest([str(path), data["scope"], data["schema"]]), records
+    return digest([identity, data["scope"], data["schema"]]), records
 
 
 def cache_dir(name):
@@ -79,29 +84,127 @@ def cache_dir(name):
     return directory
 
 
-def watch(request):
-    if set(request) - {"path", "cursor"}:
-        raise ValueError("watch accepts path and optional cursor")
-    path = local_file(request.get("path"))
+def _public_snapshot(request, previous, deadline):
+    from urllib.parse import urlparse
+    import httpx
+    from . import http_cache
+    from .reader import _is_public_http_url
+
+    url = request["url"]
+    label = request.get("scope")
+    if not isinstance(url, str) or not isinstance(label, str) or not label.strip():
+        raise ValueError("Public snapshots require an HTTPS URL and an explicit scope")
+    parsed = urlparse(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.port not in (None, 443)
+            or parsed.username is not None or parsed.query or parsed.fragment or "\\" in url
+            or any(ord(c) <= 32 for c in url) or not _is_public_http_url(url, {})):
+        raise ValueError("Expected a public HTTPS snapshot URL without credentials, query or fragment")
+    scope = digest([url, label, "envoy.snapshot/1"])
+    if previous and previous["scope"] != scope:
+        raise ValueError("Source scope changed. Keep the previous cursor.")
+    conditional = http_cache.validators(previous)
+    headers = {"Accept": "application/json", "Accept-Encoding": "identity", **conditional}
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    try:
+        with httpx.Client(timeout=min(10, remaining), trust_env=False, follow_redirects=False) as client:
+            with client.stream("GET", url, headers=headers) as response:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                if response.status_code == 304 and conditional:
+                    return None, {}, {"http_status": 304, "bytes": 0}
+                if response.status_code != 200:
+                    retry = response.headers.get("retry-after", "")
+                    hint = f" Retry after {retry} seconds." if re.fullmatch("[0-9]{1,8}", retry) else ""
+                    raise ValueError(f"Snapshot HTTP {response.status_code}. Stop polling and check access." + hint)
+                if (response.headers.get("content-encoding", "identity").lower() != "identity"
+                        or response.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"):
+                    raise ValueError("Expected an uncompressed JSON export")
+                raw = bytearray()
+                for chunk in response.iter_bytes():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
+                    if len(raw) + len(chunk) > 8_388_608:
+                        raise ValueError("Snapshot exceeds 8 MiB")
+                    raw.extend(chunk)
+                meta = {}
+                for key in ("etag", "last-modified"):
+                    value = response.headers.get(key, "")
+                    if re.fullmatch(r"[ -~]{1,512}", value):
+                        meta[key.replace("-", "_")] = value
+    except httpx.HTTPError:
+        raise ValueError("Public snapshot unavailable. Keep the previous cursor.") from None
+    identity, records = _decode(raw, url)
+    if identity != scope:
+        raise ValueError("Unexpected snapshot scope")
+    return (scope, records), meta, {"http_status": 200, "bytes": len(raw)}
+
+
+def stream(request):
+    """One bounded polling session. Flush each batch before advancing its cursor."""
+    request = dict(request)
+    remote = "url" in request
+    period = request.pop("interval_seconds", 30 if remote else 2)
+    seconds = request.pop("max_work_seconds", 60)
+    if (type(period) is not int or not (30 if remote else 1) <= period <= 3600
+            or type(seconds) is not int or not 1 <= seconds <= 3600):
+        raise ValueError("Invalid polling budget or interval")
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = watch(request, deadline=deadline)
+        if result["baseline"]:
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+        elif result["events"]:
+            events = result["events"]
+            batch = {k: v for k, v in result.items() if k not in {"events", "next_cursor"}}
+            for index, event in enumerate(events, 1):
+                line = {**batch, "event": event}
+                if index == len(events):
+                    line["next_cursor"] = result["next_cursor"]
+                print(json.dumps(line, ensure_ascii=False), flush=True)
+        request["cursor"] = result["next_cursor"]
+        if time.monotonic() + period >= deadline:
+            break
+        time.sleep(period)
+
+
+def watch(request, *, deadline=None):
+    remote = "url" in request
+    if set(request) - ({"url", "scope", "cursor"} if remote else {"path", "cursor"}):
+        raise ValueError("Choose one local export or one public HTTPS snapshot")
     cursor = request.get("cursor")
     if "cursor" in request and (not isinstance(cursor, str) or not re.fullmatch("[0-9a-f]{64}", cursor)):
         raise ValueError("Invalid cursor. Omit cursor only to establish a new baseline.")
-    scope, records = snapshot(path)
     root = cache_dir("watch-cursors")
 
     def checkpoint(token):
         return root / f"watch-{token}.json"
 
-    # Only opaque identities and field hashes persist, never the export itself.
-    state = {"scope": scope, "rows": {
+    previous = collections._read(checkpoint(cursor)) if cursor else None
+    if cursor and (not previous or digest(previous) != cursor):
+        raise ValueError("Checkpoint unavailable. Verify the source before restarting.")
+    validators = {}
+    info = {"source": "local_snapshot"}
+    if remote:
+        checked, validators, stats = _public_snapshot(request, previous, deadline or time.monotonic() + 15)
+        info = {"source": "public_snapshot", **stats, "checked_at": int(time.time())}
+        if not checked:
+            return {"result": "ready", "baseline": False, "count": len(previous["rows"]),
+                    "next_cursor": cursor, "events": [], **info}
+        scope, records = checked
+    else:
+        scope, records = snapshot(local_file(request.get("path")))
+
+    # Persist hashes and public HTTP validators only, never the export itself.
+    state = {**validators, "scope": scope, "rows": {
         digest(key): {digest(name): digest(value) for name, value in fields.items()}
         for key, fields in records.items()
     }}
     next_cursor = digest(state)
     events = []
     if cursor is not None:
-        previous = collections._read(checkpoint(cursor))
-        if not previous or digest(previous) != cursor or previous.get("scope") != scope:
+        if previous.get("scope") != scope:
             raise ValueError("Checkpoint unavailable or source scope changed. Verify the source before restarting.")
         old = previous["rows"]
         if old.keys() - state["rows"].keys():
@@ -119,11 +222,14 @@ def watch(request):
                 "kind": "updated" if prior else "added", "id": key,
                 "changes": {name: value for name, value in fields.items()
                             if (prior or {}).get(digest(name)) != current[digest(name)]},
-                "evidence": {"record_id": key, "revision": digest(current)},
+                "evidence": {"record_id": key, "revision": digest(current),
+                             "previous_revision": digest(prior) if prior else None},
             })
     if len(json.dumps(events, ensure_ascii=False)) > 100_000:
         raise ValueError("Too many changes for a single response. Compare smaller scoped exports.")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError
     if cursor != next_cursor:
         collections._write(checkpoint(next_cursor), state)
     return {"result": "ready", "baseline": cursor is None, "count": len(records),
-            "next_cursor": next_cursor, "events": events, "source": "local_snapshot"}
+            "next_cursor": next_cursor, "events": events, **info}

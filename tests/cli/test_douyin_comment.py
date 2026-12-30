@@ -77,3 +77,60 @@ def test_budgeted_comment_never_authorizes_draft_or_cites_unseen_time(monkeypatc
     details = result.coverage.modalities["text"].details
     assert not details["draft_eligible"]
     assert details["explicit_timecodes"] == ["01:20"]
+
+
+def test_explicit_short_link_binding(monkeypatch):
+    short = "https://v.douyin.com/test/?comment_id=123&reply_id=456&tracking=discard"
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    monkeypatch.setattr(reader, "_resolve_short_video_url", lambda *_: WORK)
+    page = browser.BrowserPage(WORK, "", "", "", comments=ROWS)
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: (page, None))
+    result = reader.read_public_page(reader.ReadRequest(request_id="short-link", source={"url": short}))
+    details = result.coverage.modalities["text"].details
+    assert details["work_url"] == WORK and details["target_id"] == "456"
+    assert details["url"] == WORK + "?comment_id=123&reply_id=456"
+    assert not reader.comments.resolved_target(short, WORK + "?comment_id=999")
+    assert not reader.comments.resolved_target(short, WORK + "?comment_id=123")
+    assert not reader.comments.same_work(WORK + "?comment_id=999", details)
+
+
+def test_note_discussion_from_short_link_is_only_an_excerpt(monkeypatch):
+    short = "https://v.douyin.com/example/#comments"
+    note = "https://www.douyin.com/note/123"
+    text = """导航
+全部评论
+请先
+登录
+后发表评论
+大家都在搜：
+无关词
+甲
+...
+测试提问
+0
+分享
+回复
+乙
+作者
+...
+测试答复
+回复
+暂时没有更多评论
+发布时间：
+相关推荐
+其他作品 43:00"""
+    monkeypatch.setattr(reader, "_is_public_http_url", lambda *_: True)
+    monkeypatch.setattr(reader, "_resolve_short_video_url", lambda *_: note)
+    page = browser.BrowserPage(note, "", text, "")
+    monkeypatch.setattr(reader, "_read_with_isolated_browser", lambda *_: (page, None))
+    result = reader.read_public_page(reader.ReadRequest(request_id="discussion", source={"url": short}))
+    assert result.result == reader.ReadResult.PARTIAL
+    details = result.coverage.modalities["text"].details
+    assert details["comment_status"] == "visible_excerpt" and not details["draft_eligible"]
+    assert "visible_count" not in details and "target_id" not in details
+    excerpt = result.blocks[-1].content.text
+    assert "测试提问" in excerpt and "测试答复" in excerpt
+    assert "无关词" not in excerpt and "43:00" not in excerpt
+    assert not reader.comments.discussion_excerpt(text.replace("暂时没有更多评论", ""))
+    exact = reader.read_public_page(reader.ReadRequest(request_id="exact", source={"url": note + "?comment_id=123"}))
+    assert exact.result == reader.ReadResult.BLOCKED

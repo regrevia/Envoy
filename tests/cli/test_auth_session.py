@@ -302,6 +302,11 @@ def _fake_qr_browser(monkeypatch, tmp_path, *, cookies, qr=None):
     class _Context:
         pages = [_Page()]
 
+        def new_page(self):
+            page = _Page()
+            self.pages.append(page)
+            return page
+
         def cookies(self):
             return [dict(cookie) for cookie in cookies]
 
@@ -915,3 +920,57 @@ def test_open_timeout_can_retry_verification_without_reopening_the_browser(monke
     assert first["status"] == "verification_failed"
     second = mcp._auth_payload({"action": "status", "action_id": action_id})
     assert second["status"] == "verified"
+
+
+def test_same_host_three_tasks_cannot_resume_each_other(monkeypatch):
+    from envoy_cli import auth_window
+
+    urls = [f"https://www.douyin.com/video/{i}" for i in range(3)]
+    actions = [authflow.create_auth_action(url) for url in urls]
+    ids = [a["action_id"] for a in actions]
+    for key in ids:
+        auth_session._write_state(key, {"status": "signed_in"})
+    with pytest.raises(ValueError, match="does not match"):
+        auth_session.start(urls[1], action_id=ids[0], visible=True)
+    assert mcp._auth_payload({"action": "status", "action_id": ids[0], "url": urls[1]})["status"] == "target_mismatch"
+    def cancel(_):
+        authflow.update_auth_action(ids[1], status="canceled")
+        return {"page_access": True, "headless_reusable": True}
+    monkeypatch.setattr(auth_window, "verify_source", cancel)
+    assert mcp._auth_payload({"action": "status", "action_id": ids[1]})["result"] == "blocked"
+    assert not authflow.resolve_resume_token(actions[1]["resume_token"])
+    authflow.record_verification(ids[2], {"page_access": True, "headless_reusable": True})
+    authflow.update_auth_action(ids[2], expires_at=1)
+    assert auth_session.status(ids[2])["status"] == "expired"
+    assert authflow.load_auth_action(ids[0])["status"] == "pending"
+
+
+@pytest.mark.parametrize("source,landed,reason", [
+    ("www.douyin.com/video/1", "www.douyin.com/video/2", "target_mismatch"),
+    ("anchor.douyin.com/anchor/review", "anchor.douyin.com/anchor/review", "account_unverified"),
+    ("www.douyin.com/video/1?comment_id=42", "www.douyin.com/video/1", "not_visible"),
+    ("anchor.douyin.com/anchor/review?account_id=a&session_id=1",
+     "anchor.douyin.com/anchor/review?account_id=b&session_id=1", "target_mismatch"),
+])
+def test_background_verify_never_accepts_wrong_target(monkeypatch, source, landed, reason):
+    from envoy_cli import auth_window, browser
+
+    def read(url, **kwargs):
+        assert kwargs["allow_visible"] is False
+        return browser.BrowserPage("https://" + landed, "Readable", "Readable", "")
+    monkeypatch.setattr(browser, "read_page", read)
+    result = auth_window.verify_source("https://" + source)
+    assert not result["headless_reusable"] and result["reason"] == reason
+
+
+def test_background_only_action_refuses_foreground_without_launch(monkeypatch):
+    from envoy_cli import auth_window, cli
+
+    url = "https://example.org/review"
+    action = authflow.create_auth_action(url, allow_visible=False)
+    key = action["action_id"]
+    monkeypatch.setattr(auth_window, "open_login_window", lambda *_a, **_kw: pytest.fail("opened a window"))
+    assert cli.main(["auth", "open", "--action-id", key]) == 2
+    result = mcp._auth_payload({"action": "open", "action_id": key, "visible": True})
+    assert result["result"] == "blocked" and result["reason_code"] == "background_only"
+    assert authflow.load_auth_action(key)["status"] == "pending"

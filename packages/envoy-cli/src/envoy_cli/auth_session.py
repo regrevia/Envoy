@@ -286,10 +286,15 @@ def start(
     """Open the sign-in page in a detached browser and wait for its first picture."""
 
     action = authflow.load_auth_action(action_id) if action_id else None
-    if action is None or action.get("status") in {"expired", "canceled"}:
-        if not url and action_id:
-            raise ValueError("Unknown or inactive sign-in action. Open the original link again.")
+    if action_id and (not action or action.get("status") in {"expired", "canceled"}):
+        raise ValueError("Unknown or inactive sign-in action. Open the original link again.")
+    if action and url and authflow.validate_auth_url(url) != action["source_url"]:
+        raise ValueError("The requested URL does not match this sign-in action.")
+    if action is None:
         action = authflow.create_auth_action(url, purpose=purpose, reason="needs_user_action")
+    if visible and action.get("allow_visible") is False:
+        return {"action_id": action["action_id"], "status": "failed", "reason_code": "background_only",
+                "reason": "This action is background-only. No window was opened."}
     action["source_url"] = authflow.validate_auth_url(action.get("source_url") or url)
     action_id = str(action["action_id"])
     work = _session_dir(action_id)
@@ -485,6 +490,7 @@ def _worker(
         harden_context,
         persistent_context_kwargs,
         _looks_like_login_route,
+        work_page,
     )
 
     try:
@@ -536,7 +542,7 @@ def _worker(
             )
             harden_context(context)
             try:
-                page = context.pages[0] if context.pages else context.new_page()
+                page = work_page(context)
                 try:
                     page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 except Exception:
@@ -580,7 +586,7 @@ def _worker(
                 deadline = time.monotonic() + max(30, int(timeout_seconds))
                 first_poll = True
                 while time.monotonic() < deadline:
-                    if not context.pages:
+                    if page not in context.pages:
                         break
                     if first_poll:
                         # Navigation already paid for this DOM read. Reuse it so

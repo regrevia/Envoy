@@ -2,6 +2,15 @@
 
 ## 未发布 / Unreleased
 
+## 0.1.78 - 2026-12-30
+
+- 抖音评论短链保留显式评论和回复编号。跳转冲突、父级不明或验证后目标不可见时停止，避免串帖。只想看讨论时，可用 `#comments` 读取当前可见片段。
+- 登录复检固定在后台。拒绝跨任务、已取消和已过期的接手请求，避免复用已恢复的工作页。宿主仍需遵守暂停信号。
+- `plan` 支持离线识别网址。主播复盘只读授权脱敏的 JSON 或指定格式 HTML 导出，可筛选场次、核对渠道进房人次和原片偏移。未接入实时后台。
+- `watch` 增加公开 HTTPS 快照条件检查与限时 JSONL 轮询。仅适用于允许检查的完整快照。用法见[示例](https://github.com/regrevia/Envoy/blob/v0.1.78/docs/local-review.md)。
+
+Comment verification checks target and parent IDs. Background handoffs reject mismatches and stale actions. Plan routing works offline. Creator review accepts scoped local exports. Watch adds conditional public HTTPS snapshots and bounded JSONL polling.
+
 ## 0.1.77 - 2026-12-30
 
 - 评论因响应预算截断时暂停拟回复，只列出已返回的目标评论时间码。

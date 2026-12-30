@@ -17,7 +17,9 @@ def target(url):
         return None
     tieba = host in _TIEBA
     weibo = host in _WEIBO
-    section = (tieba or weibo) and parsed.fragment == "comments"
+    section = parsed.fragment == "comments" and (
+        tieba or weibo or host == "v.douyin.com" or parsed.path.startswith(("/video/", "/note/"))
+    )
     if tieba and not parsed.path.startswith("/p/"):
         return None
     if weibo and not re.match(r"/(?:[0-9]+|detail|status)/", parsed.path):
@@ -66,11 +68,35 @@ def target(url):
     return {"platform": platform, "work_id": work[1], **ids, "url": clean.geturl()}
 
 
+def resolved_target(original_url, final_url):
+    """Bind explicit short-link IDs to one resolved work, never replace conflicting IDs."""
+    final = target(final_url)
+    original = target(original_url)
+    if original is None:
+        return final
+    source, landed = urlparse(original_url), urlparse(final_url)
+    if source.hostname == "v.douyin.com" and landed.hostname in _DOUYIN:
+        original = target(landed._replace(query=source.query, fragment=source.fragment).geturl())
+        if final is None:
+            return original
+        if original and final and all(original.get(key) == final.get(key) for key in _KEYS):
+            return final
+        return {}
+    return final if original == final else {}
+
+
 def same_work(url, locator):
     landed = urlparse(url)
     source = urlparse(locator["url"])
     hosts = _DOUYIN if locator["platform"] == "douyin" else {source.hostname}
-    return landed.hostname in hosts and landed.path.rstrip("/") == source.path
+    if landed.hostname not in hosts or landed.path.rstrip("/") != source.path:
+        return False
+    if "comment_id" not in locator:
+        return True
+    other = target(url)
+    return other is None or (bool(other) and all(
+        other.get(key) == locator.get(key) for key in _KEYS if key in other
+    ))
 
 
 def visible_comments(page, url):
@@ -130,6 +156,44 @@ def visible_comments(page, url):
         return ({"capture_failed": True},)
 
 
+def match_target(rows, locator):
+    """Apply identical target and parent checks to reads and post-login verification."""
+    lines = []
+    for key in _KEYS:
+        if key not in locator:
+            continue
+        matches = [row for row in rows if row.get("work") == locator["work_id"]
+                   and row.get("id") == locator[key]]
+        if len(matches) > 1:
+            return [], ("ambiguous", "Multiple elements match the requested comment.")
+        if not matches or not matches[0].get("text"):
+            return [], ("not_visible", "Work opened, target comment not visible. Provide text or a screenshot.")
+        if key == "reply_id" and matches[0].get("parent") != locator["comment_id"]:
+            return [], ("ambiguous", "Cannot verify the reply's parent.")
+        lines.append(matches[0]["text"])
+    return lines, None
+
+
+def discussion_excerpt(text):
+    """Only a bounded discussion, never infer IDs or parentage from display order."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines.count("全部评论") != 1:
+        return ""
+    lines = lines[lines.index("全部评论") + 1:]
+    if "暂时没有更多评论" not in lines:
+        return ""
+    lines = lines[:lines.index("暂时没有更多评论")]
+    if "相关推荐" in lines or "回复" not in lines:
+        return ""
+    if "大家都在搜：" in lines:
+        lines = lines[lines.index("大家都在搜：") + 2:]
+    elif "后发表评论" in lines:
+        lines = lines[lines.index("后发表评论") + 1:]
+    if "回复" not in lines:
+        return ""
+    return "\n".join(lines[:len(lines) - lines[::-1].index("回复")])[:16000]
+
+
 def read_comment(request, locator, dns_cache):
     from . import reader as r
 
@@ -156,6 +220,7 @@ def read_comment(request, locator, dns_cache):
     if any(row.get("capture_failed") for row in page.comments):
         return blocked("capture_failed", "Unable to inspect the comment section. Retry or provide a screenshot.")
     lines = []
+    excerpt = ""
     section = "comment_id" not in locator
     if section:
         seen = set()
@@ -169,20 +234,16 @@ def read_comment(request, locator, dns_cache):
             if row.get("parent"):
                 label += " → " + row["parent"]
             lines.append(f'[{label}] {row["text"]}')
+        if not lines and platform == "douyin":
+            excerpt = discussion_excerpt(page.text)
+            if excerpt:
+                lines.append(excerpt)
         if not lines:
             return blocked("not_visible", "No visible comments could be verified. The thread may be collapsed.")
-    for key in _KEYS:
-        if key not in locator:
-            continue
-        matches = [row for row in page.comments if row.get("work") == locator["work_id"]
-                   and row.get("id") == locator[key]]
-        if len(matches) > 1:
-            return blocked("ambiguous", "Multiple elements match the requested comment.")
-        if not matches or not matches[0].get("text"):
-            return blocked("not_visible", "Work opened, target comment not visible. Provide text or a screenshot.")
-        if key == "reply_id" and matches[0].get("parent") != locator["comment_id"]:
-            return blocked("ambiguous", "Cannot verify the reply's parent.")
-        lines.append(matches[0]["text"])
+    else:
+        lines, failure = match_target(page.comments, locator)
+        if failure:
+            return blocked(*failure)
     result = r._parse_text_source(request, {"url": locator["url"], "mime_type": "text/plain",
                                            "data": "\n\n".join(lines if section else reversed(lines)).encode()})
     result.coverage.modalities["text"].details.update(
@@ -190,6 +251,8 @@ def read_comment(request, locator, dns_cache):
     )
     coverage = result.coverage.modalities["text"]
     if not section:
+        coverage.details["work_url"] = locator["url"].split("?")[0].split("#")[0]
+        coverage.details["target_id"] = locator.get("reply_id", locator["comment_id"])
         # Only cite literal timestamps in the selected comment, never its parent.
         selected = lines[-1]
         delivered = coverage.details["returned_chars"]
@@ -201,7 +264,11 @@ def read_comment(request, locator, dns_cache):
             row.get("truncated") for row in page.comments
         )
     if section:
-        coverage.details.update(visible_count=len(lines), complete=False)
+        if excerpt:
+            coverage.details.update(comment_status="visible_excerpt", complete=False, draft_eligible=False)
+            coverage.unresolved.append("Visible discussion only. Comment IDs and reply relationships are unverified.")
+        else:
+            coverage.details.update(visible_count=len(lines), complete=False)
         coverage.unresolved.append("Visible comments only. Collapsed or unloaded replies may be missing.")
     if any(row.get("truncated") for row in page.comments):
         coverage.unresolved.append("Long comment text was clipped at 4096 characters.")

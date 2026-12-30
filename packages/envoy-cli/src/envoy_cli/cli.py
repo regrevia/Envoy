@@ -82,10 +82,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"envoy-cli {__version__} (core {core_version})")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    plan = subparsers.add_parser("plan", help="inspect a local source or explicitly scan for replay windows")
+    plan = subparsers.add_parser("plan", help="inspect a URL offline, plan a local read or scan for replay windows")
     plan.add_argument("--request-json", required=True, help="local plan request file or '-' for stdin")
-    watch = subparsers.add_parser("watch", help="compare a complete local export with a saved cursor")
-    watch.add_argument("--once", action="store_true", required=True, help="check once, without a background service")
+    watch = subparsers.add_parser("watch", help="compare a local or public HTTPS snapshot")
+    modes = watch.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--jsonl", action="store_true", help="emit bounded snapshot changes until the budget expires")
+    modes.add_argument("--once", action="store_true", help="check once, without a background service")
     watch.add_argument("--request-json", required=True, help="snapshot path and optional cursor as JSON file or '-'")
 
     read = subparsers.add_parser("read", help="read a public link")
@@ -527,7 +529,12 @@ def _auth_action_for(args):
 
     action_id = getattr(args, "action_id", None)
     if action_id:
-        return authflow.load_auth_action(action_id)
+        action = authflow.load_auth_action(action_id)
+        if not action or action.get("status") in {"expired", "canceled"}:
+            return None
+        if getattr(args, "url", None) and authflow.validate_auth_url(args.url) != action["source_url"]:
+            return None
+        return action
     url = getattr(args, "url", None)
     if url:
         return authflow.create_auth_action(url)
@@ -582,6 +589,16 @@ def _run_auth_shot(args) -> int:
     return 0 if opened or screen_path or payload.get("status") == "signed_in" else 1
 
 
+def _verify_action(action):
+    from . import authflow, auth_window
+
+    verification = auth_window.verify_source(str(action["source_url"]))
+    updated = authflow.record_verification(action["action_id"], verification) or action
+    if updated.get("status") in {"expired", "canceled"}:
+        verification = {"reason": updated["status"], "headless_reusable": False, "page_access": False}
+    return updated, verification
+
+
 def _run_auth_open(args) -> int:
     from . import authflow, auth_window
 
@@ -589,8 +606,8 @@ def _run_auth_open(args) -> int:
     if not action:
         print("envoy auth open: pass --action-id or --url", file=sys.stderr)
         return 2
-    if action.get("status") == "canceled":
-        print("envoy auth open: this request was canceled", file=sys.stderr)
+    if action.get("allow_visible") is False:
+        print("envoy auth open: background-only action", file=sys.stderr)
         return 2
     authflow.update_auth_action(
         action["action_id"], status="verifying", attempts=int(action.get("attempts") or 0) + 1
@@ -611,8 +628,7 @@ def _run_auth_open(args) -> int:
         authflow.update_auth_action(action["action_id"], status="failed")
         print(f"envoy auth open: {exc}", file=sys.stderr)
         return 2
-    verification = auth_window.verify_source(str(action["source_url"]))
-    updated = authflow.record_verification(action["action_id"], verification) or action
+    updated, verification = _verify_action(action)
     payload = {
         "action_id": updated["action_id"],
         "status": updated.get("status"),
@@ -645,14 +661,12 @@ def _run_auth_open(args) -> int:
 
 
 def _run_auth_verify(args) -> int:
-    from . import authflow, auth_window
 
     action = _auth_action_for(args)
     if not action:
         print("envoy auth verify: pass --action-id or --url", file=sys.stderr)
         return 2
-    verification = auth_window.verify_source(str(action["source_url"]))
-    updated = authflow.record_verification(action["action_id"], verification) or action
+    updated, verification = _verify_action(action)
     payload = {
         "action_id": updated["action_id"],
         "status": updated.get("status"),
@@ -667,14 +681,13 @@ def _run_auth_verify(args) -> int:
 
 
 def _run_auth_resume(args) -> int:
-    from . import authflow, auth_window
+    from . import authflow
 
     action = authflow.resolve_resume_token(args.token)
     if not action:
         print("envoy auth resume: unknown token", file=sys.stderr)
         return 2
-    verification = auth_window.verify_source(str(action["source_url"]))
-    updated = authflow.record_verification(action["action_id"], verification) or action
+    updated, verification = _verify_action(action)
     payload = {
         "action_id": updated["action_id"],
         "status": updated.get("status"),
@@ -1186,8 +1199,14 @@ def main(argv: Optional[list[str]] = None, stdin: Optional[str] = None) -> int:
             data = json.loads(stdin) if args.request_json == "-" and stdin is not None else _read_json_argument(args.request_json)
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object")
-            _print_json((plan if args.command == "plan" else watch)(data))
+            if args.command == "watch" and args.jsonl:
+                from .local_watch import stream
+                stream(data)
+            else:
+                _print_json((plan if args.command == "plan" else watch)(data))
             return 0
+        except KeyboardInterrupt:
+            return 130
         except (subprocess.TimeoutExpired, TimeoutError, MediaBudgetExceeded):
             message = "Local processing exceeded max_work_seconds"
         except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, UnicodeError, RecursionError,
